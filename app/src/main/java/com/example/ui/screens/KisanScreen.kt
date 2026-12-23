@@ -44,7 +44,6 @@ fun KisanScreen(viewModel: TractorViewModel) {
     var selectedFarmerKey by remember { mutableStateOf<Pair<String, String>?>(null) }
     var searchQuery by remember { mutableStateOf("") }
 
-    // Group entries by (farmerName, village)
     val farmerMap = mutableMapOf<Pair<String, String>, MutableList<WorkEntryEntity>>()
     for (entry in entries) {
         val key = Pair(entry.farmerName.trim(), entry.village.trim())
@@ -207,8 +206,6 @@ fun FarmerKhataDetailScreen(
     val context = LocalContext.current
     val hours = summary.totalMinutes / 60
     val mins = summary.totalMinutes % 60
-
-    // Work-wise breakdown
     val workBreakdown = summary.entries.groupBy { it.workType }
 
     Scaffold(
@@ -222,47 +219,57 @@ fun FarmerKhataDetailScreen(
                 },
                 actions = {
                     IconButton(onClick = {
-                        val pdfFile = PdfGenerator.generateFarmerBillPdf(
-                            context = context,
-                            farmerName = summary.farmerName,
-                            village = summary.village,
-                            entries = summary.entries,
-                            ownerName = viewModel.ownerName,
-                            tractorNumber = viewModel.tractorNumber
-                        )
-                        if (pdfFile != null) {
-                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
-                            val intent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(uri, "application/pdf")
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            try {
+                        try {
+                            val pdfFile = PdfGenerator.generateFarmerBillPdf(
+                                context = context,
+                                farmerName = summary.farmerName,
+                                village = summary.village,
+                                entries = summary.entries,
+                                ownerName = viewModel.ownerName,
+                                ownerPhone = viewModel.ownerPhone,
+                                tractorNumber = viewModel.tractorNumber
+                            )
+                            if (pdfFile != null && pdfFile.exists()) {
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, "application/pdf")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY)
+                                }
                                 context.startActivity(intent)
-                            } catch (e: Exception) {
-                                e.printStackTrace()
                             }
+                        } catch (e: Exception) {
+                            e.printStackTrace()
                         }
                     }) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = "Download PDF", tint = Color.Red)
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = "View PDF", tint = Color.Red)
                     }
 
                     IconButton(onClick = {
-                        val pdfFile = PdfGenerator.generateFarmerBillPdf(
-                            context = context,
-                            farmerName = summary.farmerName,
-                            village = summary.village,
-                            entries = summary.entries,
-                            ownerName = viewModel.ownerName,
-                            tractorNumber = viewModel.tractorNumber
-                        )
-                        if (pdfFile != null) {
-                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "application/pdf"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        try {
+                            val pdfFile = PdfGenerator.generateFarmerBillPdf(
+                                context = context,
+                                farmerName = summary.farmerName,
+                                village = summary.village,
+                                entries = summary.entries,
+                                ownerName = viewModel.ownerName,
+                                ownerPhone = viewModel.ownerPhone,
+                                tractorNumber = viewModel.tractorNumber
+                            )
+                            if (pdfFile != null && pdfFile.exists()) {
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/pdf"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                val chooser = Intent.createChooser(intent, "Share PDF Bill via").apply {
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(chooser)
                             }
-                            context.startActivity(Intent.createChooser(intent, "Share PDF Bill"))
+                        } catch (e: Exception) {
+                            e.printStackTrace()
                         }
                     }) {
                         Icon(Icons.Default.Share, contentDescription = "Share PDF", tint = ForestGreen)

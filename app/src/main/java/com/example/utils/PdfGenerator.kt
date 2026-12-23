@@ -19,6 +19,7 @@ object PdfGenerator {
         village: String,
         entries: List<WorkEntryEntity>,
         ownerName: String,
+        ownerPhone: String,
         tractorNumber: String
     ): File? {
         val pdfDocument = PdfDocument()
@@ -28,12 +29,12 @@ object PdfGenerator {
 
         val titlePaint = Paint().apply {
             color = android.graphics.Color.parseColor("#1B5E20") // Forest Green
-            textSize = 22f
+            textSize = 20f
             isFakeBoldText = true
         }
         val subtitlePaint = Paint().apply {
             color = android.graphics.Color.parseColor("#1E293B")
-            textSize = 12f
+            textSize = 11f
         }
         val headerPaint = Paint().apply {
             color = android.graphics.Color.parseColor("#FBC02D") // Harvest Yellow
@@ -54,19 +55,20 @@ object PdfGenerator {
         }
 
         // Draw top banner background
-        canvas.drawRect(0f, 0f, 595f, 100f, headerPaint)
-        canvas.drawRect(0f, 0f, 595f, 92f, Paint().apply { color = android.graphics.Color.parseColor("#1B5E20") })
+        canvas.drawRect(0f, 0f, 595f, 110f, headerPaint)
+        canvas.drawRect(0f, 0f, 595f, 102f, Paint().apply { color = android.graphics.Color.parseColor("#1B5E20") })
 
-        canvas.drawText("TRACTOR BOOK - KISAN KHATA BILL", 36f, 40f, titlePaint.apply { color = android.graphics.Color.WHITE })
-        canvas.drawText("Owner: $ownerName | Tractor: $tractorNumber", 36f, 65f, subtitlePaint.apply { color = android.graphics.Color.parseColor("#FBC02D") })
-        canvas.drawText("Generated on: ${SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())}", 36f, 84f, subtitlePaint.apply { color = android.graphics.Color.WHITE })
+        canvas.drawText("TRACTOR BOOK - PROFESSIONAL KISAN BILL", 36f, 35f, titlePaint.apply { color = android.graphics.Color.WHITE })
+        canvas.drawText("Contractor / Owner: $ownerName | Mobile: $ownerPhone", 36f, 60f, subtitlePaint.apply { color = android.graphics.Color.parseColor("#FBC02D") })
+        canvas.drawText("Tractor Number: $tractorNumber", 36f, 80f, subtitlePaint.apply { color = android.graphics.Color.WHITE })
+        canvas.drawText("Date: ${SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())}", 36f, 98f, subtitlePaint.apply { color = android.graphics.Color.WHITE })
 
         // Farmer Info Section
-        var y = 130f
-        canvas.drawText("Farmer Details:", 36f, y, boldRowPaint)
+        var y = 140f
+        canvas.drawText("Bill To (Kisan Details):", 36f, y, boldRowPaint)
         y += 20f
         canvas.drawText("Name: $farmerName", 36f, y, rowPaint)
-        canvas.drawText("Village: $village", 300f, y, rowPaint)
+        canvas.drawText("Village: ${village.ifEmpty { "N/A" }}", 300f, y, rowPaint)
         y += 20f
         val mobile = entries.firstOrNull()?.mobileNumber ?: "N/A"
         canvas.drawText("Mobile: $mobile", 36f, y, rowPaint)
@@ -126,11 +128,14 @@ object PdfGenerator {
         canvas.drawText("Bakaya: ₹$totalBakaya", 350f, y, Paint().apply { color = if (totalBakaya > 0) android.graphics.Color.RED else android.graphics.Color.parseColor("#1B5E20"); textSize = 13f; isFakeBoldText = true })
 
         // Footer
-        canvas.drawText("Thank you for your business! Tractor Book - Digital Hisab Kitab", 36f, 800f, subtitlePaint)
+        canvas.drawText("Authorized Signature / Tractor Book Digital Bill", 36f, 780f, subtitlePaint)
+        canvas.drawText("Thank you for your business! Tractor Book App", 36f, 800f, subtitlePaint)
 
         pdfDocument.finishPage(page)
 
-        val file = File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), "TractorBook_${farmerName.replace(" ", "_")}_Bill.pdf")
+        val docsDir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir
+        if (!docsDir.exists()) docsDir.mkdirs()
+        val file = File(docsDir, "TractorBook_${farmerName.replace(" ", "_")}_Bill.pdf")
         return try {
             pdfDocument.writeTo(FileOutputStream(file))
             pdfDocument.close()

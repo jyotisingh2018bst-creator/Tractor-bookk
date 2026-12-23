@@ -27,6 +27,10 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         get() = repository.ownerName
         set(value) { repository.ownerName = value; _settingsVersion.value++ }
 
+    var ownerPhone: String
+        get() = repository.ownerPhone
+        set(value) { repository.ownerPhone = value; _settingsVersion.value++ }
+
     var tractorNumber: String
         get() = repository.tractorNumber
         set(value) { repository.tractorNumber = value; _settingsVersion.value++ }
@@ -47,8 +51,24 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         get() = repository.userPhoneOrEmail
         set(value) { repository.userPhoneOrEmail = value; _settingsVersion.value++ }
 
+    var isAppLockEnabled: Boolean
+        get() = repository.isAppLockEnabled
+        set(value) { repository.isAppLockEnabled = value; _settingsVersion.value++ }
+
+    var appLockPin: String
+        get() = repository.appLockPin
+        set(value) { repository.appLockPin = value; _settingsVersion.value++ }
+
     private val _settingsVersion = MutableStateFlow(0)
     val settingsVersion = _settingsVersion.asStateFlow()
+
+    // App Lock Unlocked State
+    private val _isUnlocked = MutableStateFlow(false)
+    val isUnlocked: StateFlow<Boolean> = _isUnlocked.asStateFlow()
+
+    fun unlockApp() {
+        _isUnlocked.value = true
+    }
 
     private val _isTimerRunning = MutableStateFlow(false)
     val isTimerRunning: StateFlow<Boolean> = _isTimerRunning.asStateFlow()
@@ -171,6 +191,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         }
         val root = JSONObject().apply {
             put("ownerName", ownerName)
+            put("ownerPhone", ownerPhone)
             put("tractorNumber", tractorNumber)
             put("upiId", upiId)
             put("defaultRate", defaultRate)
@@ -183,6 +204,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         return try {
             val root = JSONObject(jsonStr)
             if (root.has("ownerName")) ownerName = root.getString("ownerName")
+            if (root.has("ownerPhone")) ownerPhone = root.getString("ownerPhone")
             if (root.has("tractorNumber")) tractorNumber = root.getString("tractorNumber")
             if (root.has("upiId")) upiId = root.getString("upiId")
             if (root.has("defaultRate")) defaultRate = root.getDouble("defaultRate")

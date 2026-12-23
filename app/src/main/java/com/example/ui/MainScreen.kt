@@ -21,49 +21,56 @@ sealed class Screen(val route: String, val title: String, val icon: ImageVector)
 
 @Composable
 fun MainScreen(viewModel: TractorViewModel) {
-    val items = listOf(
-        Screen.Home,
-        Screen.Hisab,
-        Screen.Kisan,
-        Screen.QrPay,
-        Screen.Settings
-    )
+    val isAppLockEnabled = viewModel.isAppLockEnabled
+    val isUnlocked by viewModel.isUnlocked.collectAsState()
 
-    var currentRoute by remember { mutableStateOf("home") }
+    if (isAppLockEnabled && !isUnlocked) {
+        AppLockScreen(viewModel = viewModel, onUnlocked = {})
+    } else {
+        val items = listOf(
+            Screen.Home,
+            Screen.Hisab,
+            Screen.Kisan,
+            Screen.QrPay,
+            Screen.Settings
+        )
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.primary
-            ) {
-                items.forEach { screen ->
-                    NavigationBarItem(
-                        icon = { Icon(screen.icon, contentDescription = screen.title) },
-                        label = { Text(screen.title) },
-                        selected = currentRoute == screen.route,
-                        onClick = { currentRoute = screen.route },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+        var currentRoute by remember { mutableStateOf("home") }
+
+        Scaffold(
+            bottomBar = {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.primary
+                ) {
+                    items.forEach { screen ->
+                        NavigationBarItem(
+                            icon = { Icon(screen.icon, contentDescription = screen.title) },
+                            label = { Text(screen.title) },
+                            selected = currentRoute == screen.route,
+                            onClick = { currentRoute = screen.route },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                            )
                         )
-                    )
+                    }
                 }
             }
-        }
-    ) { innerPadding ->
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            color = MaterialTheme.colorScheme.background
-        ) {
-            when (currentRoute) {
-                Screen.Home.route -> HomeScreen(viewModel)
-                Screen.Hisab.route -> HisabScreen(viewModel)
-                Screen.Kisan.route -> KisanScreen(viewModel)
-                Screen.QrPay.route -> QrPayScreen(viewModel)
-                Screen.Settings.route -> SettingsScreen(viewModel)
+        ) { innerPadding ->
+            Surface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                when (currentRoute) {
+                    Screen.Home.route -> HomeScreen(viewModel)
+                    Screen.Hisab.route -> HisabScreen(viewModel)
+                    Screen.Kisan.route -> KisanScreen(viewModel)
+                    Screen.QrPay.route -> QrPayScreen(viewModel)
+                    Screen.Settings.route -> SettingsScreen(viewModel)
+                }
             }
         }
     }

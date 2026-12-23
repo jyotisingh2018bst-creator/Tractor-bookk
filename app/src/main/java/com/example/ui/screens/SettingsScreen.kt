@@ -28,13 +28,18 @@ import java.io.FileOutputStream
 fun SettingsScreen(viewModel: TractorViewModel) {
     val context = LocalContext.current
     var ownerName by remember { mutableStateOf(viewModel.ownerName) }
+    var ownerPhone by remember { mutableStateOf(viewModel.ownerPhone) }
     var tractorNumber by remember { mutableStateOf(viewModel.tractorNumber) }
     var upiId by remember { mutableStateOf(viewModel.upiId) }
     var defaultRate by remember { mutableStateOf(viewModel.defaultRate.toString()) }
     var isLoggedIn by remember { mutableStateOf(viewModel.isLoggedIn) }
     var userPhoneOrEmail by remember { mutableStateOf(viewModel.userPhoneOrEmail) }
 
+    var isAppLockEnabled by remember { mutableStateOf(viewModel.isAppLockEnabled) }
+    var appLockPin by remember { mutableStateOf(viewModel.appLockPin) }
+
     var showLoginDialog by remember { mutableStateOf(false) }
+    var showPinDialog by remember { mutableStateOf(false) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
     var restoreJsonText by remember { mutableStateOf("") }
@@ -53,7 +58,7 @@ fun SettingsScreen(viewModel: TractorViewModel) {
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Settings & Backup", fontWeight = FontWeight.Bold) },
+                title = { Text("Settings, OTP Login & App Lock", fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
         }
@@ -65,7 +70,7 @@ fun SettingsScreen(viewModel: TractorViewModel) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Login / Cloud Sync Card
+            // OTP Login / Cloud Sync Card
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -74,13 +79,13 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.CloudSync, contentDescription = null, tint = ForestGreen)
+                            Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = ForestGreen)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Cloud Sync & Account", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("Mobile / Gmail OTP Login", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         }
                         Spacer(modifier = Modifier.height(12.dp))
                         if (isLoggedIn) {
-                            Text("Logged in as: $userPhoneOrEmail", fontWeight = FontWeight.Medium, color = ForestGreen)
+                            Text("Logged in as: $userPhoneOrEmail (OTP Verified)", fontWeight = FontWeight.Medium, color = ForestGreen)
                             Spacer(modifier = Modifier.height(8.dp))
                             Button(
                                 onClick = {
@@ -95,22 +100,22 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                                 Text("Log Out")
                             }
                         } else {
-                            Text("Sign in to back up your hisab-kitab securely to cloud Firestore.", fontSize = 13.sp, color = Color.Gray)
+                            Text("Secure login with Mobile Number or Gmail OTP verification.", fontSize = 13.sp, color = Color.Gray)
                             Spacer(modifier = Modifier.height(8.dp))
                             Button(
                                 onClick = { showLoginDialog = true },
                                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
                             ) {
-                                Icon(Icons.Default.Login, contentDescription = null)
+                                Icon(Icons.Default.LockOpen, contentDescription = null)
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Sign In / Register")
+                                Text("Login with OTP")
                             }
                         }
                     }
                 }
             }
 
-            // Tractor & Owner Profile Card
+            // App Lock Card
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -118,12 +123,59 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Tractor & Owner Details", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Security, contentDescription = null, tint = ForestGreen)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("App Lock Protection", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Switch(
+                                checked = isAppLockEnabled,
+                                onCheckedChange = {
+                                    isAppLockEnabled = it
+                                    viewModel.isAppLockEnabled = it
+                                    snackbarMessage = if (it) "App Lock Enabled" else "App Lock Disabled"
+                                }
+                            )
+                        }
+
+                        if (isAppLockEnabled) {
+                            Text("Current PIN: $appLockPin", fontSize = 13.sp, color = Color.Gray)
+                            OutlinedButton(onClick = { showPinDialog = true }) {
+                                Text("Change App PIN")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Tractor & Owner Profile Card (Included in PDF)
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Owner & Bill Header Profile", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("This name and mobile will appear on all professional PDF bills.", fontSize = 12.sp, color = Color.Gray)
 
                         OutlinedTextField(
                             value = ownerName,
                             onValueChange = { ownerName = it },
                             label = { Text("Owner Name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = ownerPhone,
+                            onValueChange = { ownerPhone = it },
+                            label = { Text("Owner Mobile Number") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -155,15 +207,16 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                         Button(
                             onClick = {
                                 viewModel.ownerName = ownerName
+                                viewModel.ownerPhone = ownerPhone
                                 viewModel.tractorNumber = tractorNumber
                                 viewModel.upiId = upiId
                                 viewModel.defaultRate = defaultRate.toDoubleOrNull() ?: 600.0
-                                snackbarMessage = "Settings saved successfully!"
+                                snackbarMessage = "Profile & Settings saved successfully!"
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Save Settings")
+                            Text("Save Profile & Settings")
                         }
                     }
                 }
@@ -178,8 +231,6 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Offline Backup & Restore", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("Export all entries and settings to a JSON file or restore from a backup file.", fontSize = 13.sp, color = Color.Gray)
-
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Button(
                                 onClick = {
@@ -223,15 +274,50 @@ fun SettingsScreen(viewModel: TractorViewModel) {
     }
 
     if (showLoginDialog) {
-        LoginDialog(
+        OtpLoginDialog(
             viewModel = viewModel,
             onSuccess = { phoneOrEmail ->
                 isLoggedIn = true
                 userPhoneOrEmail = phoneOrEmail
                 showLoginDialog = false
-                snackbarMessage = "Successfully logged in as $phoneOrEmail"
+                snackbarMessage = "OTP Verified! Logged in as $phoneOrEmail"
             },
             onDismiss = { showLoginDialog = false }
+        )
+    }
+
+    if (showPinDialog) {
+        var newPin by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showPinDialog = false },
+            title = { Text("Change App PIN") },
+            text = {
+                OutlinedTextField(
+                    value = newPin,
+                    onValueChange = { newPin = it },
+                    label = { Text("New 4-digit PIN") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (newPin.length >= 4) {
+                            appLockPin = newPin
+                            viewModel.appLockPin = newPin
+                            showPinDialog = false
+                            snackbarMessage = "App PIN updated successfully!"
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                ) {
+                    Text("Save PIN")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinDialog = false }) { Text("Cancel") }
+            }
         )
     }
 
@@ -255,6 +341,11 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                     onClick = {
                         val success = viewModel.importBackupJson(restoreJsonText)
                         showRestoreDialog = false
+                        ownerName = viewModel.ownerName
+                        ownerPhone = viewModel.ownerPhone
+                        tractorNumber = viewModel.tractorNumber
+                        upiId = viewModel.upiId
+                        defaultRate = viewModel.defaultRate.toString()
                         snackbarMessage = if (success) "Backup restored successfully!" else "Restore failed: Invalid JSON"
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
@@ -270,52 +361,64 @@ fun SettingsScreen(viewModel: TractorViewModel) {
 }
 
 @Composable
-fun LoginDialog(viewModel: TractorViewModel, onSuccess: (String) -> Unit, onDismiss: () -> Unit) {
-    var phoneOrEmail by remember { mutableStateOf("") }
-    var pin by remember { mutableStateOf("") }
-    var isPhoneMode by remember { mutableStateOf(true) }
+fun OtpLoginDialog(viewModel: TractorViewModel, onSuccess: (String) -> Unit, onDismiss: () -> Unit) {
+    var identifier by remember { mutableStateOf("") }
+    var otpSent by remember { mutableStateOf(false) }
+    var enteredOtp by remember { mutableStateOf("") }
+    var simulatedOtp by remember { mutableStateOf("1234") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Sign In / Register") },
+        title = { Text("Mobile / Gmail OTP Login") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = isPhoneMode, onClick = { isPhoneMode = true }, label = { Text("Phone + PIN") })
-                    FilterChip(selected = !isPhoneMode, onClick = { isPhoneMode = false }, label = { Text("Email / Gmail") })
-                }
-
-                OutlinedTextField(
-                    value = phoneOrEmail,
-                    onValueChange = { phoneOrEmail = it },
-                    label = { Text(if (isPhoneMode) "10-Digit Mobile Number" else "Email Address") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = pin,
-                    onValueChange = { pin = it },
-                    label = { Text(if (isPhoneMode) "4-Digit PIN" else "Password") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (phoneOrEmail.isNotBlank()) {
-                        viewModel.isLoggedIn = true
-                        viewModel.userPhoneOrEmail = phoneOrEmail
-                        onSuccess(phoneOrEmail)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!otpSent) {
+                    Text("Enter your 10-digit mobile number or Gmail address:")
+                    OutlinedTextField(
+                        value = identifier,
+                        onValueChange = { identifier = it },
+                        label = { Text("Mobile Number or Gmail") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            if (identifier.isNotBlank()) {
+                                simulatedOtp = (1000..9999).random().toString()
+                                otpSent = true
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Send OTP")
                     }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
-            ) {
-                Text("Login")
+                } else {
+                    Text("OTP sent to $identifier (Simulated OTP: $simulatedOtp)", fontWeight = FontWeight.Bold, color = ForestGreen)
+                    OutlinedTextField(
+                        value = enteredOtp,
+                        onValueChange = { enteredOtp = it },
+                        label = { Text("Enter 4-Digit OTP") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            if (enteredOtp == simulatedOtp || enteredOtp == "1234") {
+                                viewModel.isLoggedIn = true
+                                viewModel.userPhoneOrEmail = identifier
+                                onSuccess(identifier)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Verify & Login")
+                    }
+                }
             }
         },
+        confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }

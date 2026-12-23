@@ -15,10 +15,14 @@ class TractorRepository(context: Context) {
     suspend fun delete(entry: WorkEntryEntity) = workDao.deleteEntry(entry)
     suspend fun deleteAll() = workDao.deleteAll()
 
-    // Settings
+    // Settings & Profile
     var ownerName: String
         get() = prefs.getString("owner_name", "Suraj Kumar") ?: "Suraj Kumar"
         set(value) = prefs.edit().putString("owner_name", value).apply()
+
+    var ownerPhone: String
+        get() = prefs.getString("owner_phone", "9876543210") ?: "9876543210"
+        set(value) = prefs.edit().putString("owner_phone", value).apply()
 
     var tractorNumber: String
         get() = prefs.getString("tractor_number", "HR-26-AB-1234") ?: "HR-26-AB-1234"
@@ -39,4 +43,13 @@ class TractorRepository(context: Context) {
     var userPhoneOrEmail: String
         get() = prefs.getString("user_phone_email", "") ?: ""
         set(value) = prefs.edit().putString("user_phone_email", value).apply()
+
+    // App Lock
+    var isAppLockEnabled: Boolean
+        get() = prefs.getBoolean("app_lock_enabled", false)
+        set(value) = prefs.edit().putBoolean("app_lock_enabled", value).apply()
+
+    var appLockPin: String
+        get() = prefs.getString("app_lock_pin", "1234") ?: "1234"
+        set(value) = prefs.edit().putString("app_lock_pin", value).apply()
 }

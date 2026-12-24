@@ -1,0 +1,495 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.WorkEntryEntity
+import com.example.ui.theme.ForestGreen
+import com.example.ui.theme.HarvestYellow
+import com.example.viewmodel.TractorViewModel
+import java.text.SimpleDateFormat
+import java.util.*
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HisabScreen(viewModel: TractorViewModel) {
+    val context = LocalContext.current
+    val entries by viewModel.entries.collectAsState()
+
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf("All") }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var editingEntry by remember { mutableStateOf<WorkEntryEntity?>(null) }
+    var paymentEntryTarget by remember { mutableStateOf<WorkEntryEntity?>(null) }
+    var whatsappShareTarget by remember { mutableStateOf<WorkEntryEntity?>(null) }
+
+    val filteredEntries = entries.filter { entry ->
+        val matchesSearch = entry.farmerName.contains(searchQuery, ignoreCase = true) ||
+                entry.village.contains(searchQuery, ignoreCase = true) ||
+                entry.workType.contains(searchQuery, ignoreCase = true)
+
+        val bakaya = entry.totalBill - entry.paidAmount
+        val matchesFilter = when (selectedFilter) {
+            "Bakaya" -> bakaya > 0
+            "Poora" -> bakaya <= 0
+            "Cash" -> entry.paymentMode == "Cash"
+            "UPI" -> entry.paymentMode == "UPI"
+            else -> true
+        }
+        matchesSearch && matchesFilter
+    }
+
+    Scaffold(
+        topBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Hisab Kitab (All Entries)", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+
+                // Search Bar
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Khojo Kisan ya Gaon...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = null)
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Filter Pills
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val filters = listOf("All", "Bakaya", "Poora", "Cash", "UPI")
+                    filters.forEach { f ->
+                        FilterChip(
+                            selected = selectedFilter == f,
+                            onClick = { selectedFilter = f },
+                            label = { Text(f) }
+                        )
+                    }
+                }
+            }
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { editingEntry = null; showAddDialog = true },
+                containerColor = ForestGreen,
+                contentColor = Color.White
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Naya Hisab")
+            }
+        }
+    ) { paddingVals ->
+        if (filteredEntries.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingVals),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(64.dp), tint = Color.Gray)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Koi hisab nahi mila", color = Color.Gray, fontSize = 16.sp)
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingVals),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(filteredEntries) { entry ->
+                    WorkEntryCard(
+                        entry = entry,
+                        onRecordPayment = { paymentEntryTarget = entry },
+                        onEdit = { editingEntry = entry; showAddDialog = true },
+                        onShareWhatsApp = { whatsappShareTarget = entry },
+                        onDelete = { viewModel.deleteEntry(entry) }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        AddEditWorkDialog(
+            viewModel = viewModel,
+            existingEntry = editingEntry,
+            onDismiss = { showAddDialog = false; editingEntry = null }
+        )
+    }
+
+    if (paymentEntryTarget != null) {
+        RecordPaymentDialog(
+            entry = paymentEntryTarget!!,
+            viewModel = viewModel,
+            onDismiss = { paymentEntryTarget = null }
+        )
+    }
+
+    if (whatsappShareTarget != null) {
+        WhatsappShareDialog(
+            entry = whatsappShareTarget!!,
+            onDismiss = { whatsappShareTarget = null }
+        )
+    }
+}
+
+@Composable
+fun WorkEntryCard(
+    entry: WorkEntryEntity,
+    onRecordPayment: () -> Unit,
+    onEdit: () -> Unit,
+    onShareWhatsApp: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val bakaya = entry.totalBill - entry.paidAmount
+    val hours = entry.durationMinutes / 60
+    val mins = entry.durationMinutes % 60
+    val dateStr = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(entry.date))
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(text = entry.farmerName, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(text = "${entry.village} • $dateStr", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                }
+                Badge(
+                    containerColor = if (bakaya > 0) Color(0xFFFEF2F2) else Color(0xFFF0FDF4)
+                ) {
+                    Text(
+                        text = if (bakaya > 0) "Bakaya: ₹$bakaya" else "Poora Hua",
+                        color = if (bakaya > 0) Color(0xFFDC2626) else Color(0xFF16A34A),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Divider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("Work Type", fontSize = 11.sp, color = Color.Gray)
+                    Text(entry.workType, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Column {
+                    Text("Time Chala", fontSize = 11.sp, color = Color.Gray)
+                    Text("${hours}h ${mins}m", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Column {
+                    Text("Total Bill", fontSize = 11.sp, color = Color.Gray)
+                    Text("₹${entry.totalBill}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = ForestGreen)
+                }
+                Column {
+                    Text("Paid", fontSize = 11.sp, color = Color.Gray)
+                    Text("₹${entry.paidAmount} (${entry.paymentMode})", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (bakaya > 0) {
+                    OutlinedButton(
+                        onClick = onRecordPayment,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ForestGreen),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Icon(Icons.Default.Payment, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Paisa Jama", fontSize = 12.sp)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+
+                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Edit, contentDescription = "Edit Entry", tint = ForestGreen)
+                }
+
+                IconButton(onClick = onShareWhatsApp, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Share, contentDescription = "Share WhatsApp", tint = Color(0xFF25D366))
+                }
+
+                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.Gray)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AddEditWorkDialog(
+    viewModel: TractorViewModel,
+    existingEntry: WorkEntryEntity?,
+    onDismiss: () -> Unit
+) {
+    var farmerName by remember { mutableStateOf(existingEntry?.farmerName ?: "") }
+    var village by remember { mutableStateOf(existingEntry?.village ?: "") }
+    var mobile by remember { mutableStateOf(existingEntry?.mobileNumber ?: "") }
+    var workType by remember { mutableStateOf(existingEntry?.workType ?: "Rotavator") }
+
+    val initialMinutes = existingEntry?.durationMinutes ?: 60
+    var hoursStr by remember { mutableStateOf((initialMinutes / 60).toString()) }
+    var minsStr by remember { mutableStateOf((initialMinutes % 60).toString()) }
+    var rateStr by remember { mutableStateOf((existingEntry?.ratePerHour ?: viewModel.defaultRate).toString()) }
+    var paidStr by remember { mutableStateOf((existingEntry?.paidAmount ?: 0.0).toString()) }
+    var paymentMode by remember { mutableStateOf(existingEntry?.paymentMode ?: "Cash") }
+    var notes by remember { mutableStateOf(existingEntry?.notes ?: "") }
+    var expandedWork by remember { mutableStateOf(false) }
+
+    val workTypes = listOf("Rotavator", "Cultivator", "Harrow", "Trolley", "Plough", "Thresher", "Custom")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existingEntry == null) "Naya Hisab Jodein" else "Hisab Edit Karein") },
+        text = {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                item {
+                    OutlinedTextField(value = farmerName, onValueChange = { farmerName = it }, label = { Text("Kisan Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                item {
+                    OutlinedTextField(value = village, onValueChange = { village = it }, label = { Text("Village / Gaon") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                item {
+                    OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                item {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { expandedWork = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Work Type: $workType")
+                        }
+                        DropdownMenu(expanded = expandedWork, onDismissRequest = { expandedWork = false }) {
+                            workTypes.forEach { wt ->
+                                DropdownMenuItem(text = { Text(wt) }, onClick = { workType = wt; expandedWork = false })
+                            }
+                        }
+                    }
+                }
+                item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = hoursStr, onValueChange = { hoursStr = it }, label = { Text("Hours") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = minsStr, onValueChange = { minsStr = it }, label = { Text("Mins") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text("Rate (₹/hr)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                }
+                item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = paidStr, onValueChange = { paidStr = it }, label = { Text("Paid Amount (₹)") }, singleLine = true, modifier = Modifier.weight(1f))
+                        Box(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = paymentMode == "Cash", onClick = { paymentMode = "Cash" })
+                                Text("Cash")
+                                RadioButton(selected = paymentMode == "UPI", onClick = { paymentMode = "UPI" })
+                                Text("UPI")
+                            }
+                        }
+                    }
+                }
+                item {
+                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes / Remarks") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (farmerName.isNotBlank()) {
+                        val h = hoursStr.toIntOrNull() ?: 0
+                        val m = minsStr.toIntOrNull() ?: 0
+                        val totalMins = (h * 60) + m
+                        val rate = rateStr.toDoubleOrNull() ?: viewModel.defaultRate
+                        val paid = paidStr.toDoubleOrNull() ?: 0.0
+
+                        if (existingEntry == null) {
+                            viewModel.addEntry(
+                                farmerName = farmerName,
+                                village = village,
+                                mobileNumber = mobile,
+                                workType = workType,
+                                date = System.currentTimeMillis(),
+                                durationMinutes = totalMins,
+                                ratePerHour = rate,
+                                paidAmount = paid,
+                                paymentMode = paymentMode,
+                                notes = notes
+                            )
+                        } else {
+                            val totalBill = (totalMins / 60.0) * rate
+                            val roundedBill = kotlin.math.round(totalBill * 100.0) / 100.0
+                            val updated = existingEntry.copy(
+                                farmerName = farmerName.trim(),
+                                village = village.trim(),
+                                mobileNumber = mobile.trim(),
+                                workType = workType,
+                                durationMinutes = totalMins,
+                                ratePerHour = rate,
+                                totalBill = roundedBill,
+                                paidAmount = paid,
+                                paymentMode = paymentMode,
+                                notes = notes
+                            )
+                            viewModel.updateEntry(updated)
+                        }
+                        onDismiss()
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+            ) {
+                Text(if (existingEntry == null) "Save Entry" else "Update Entry")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+fun WhatsappShareDialog(entry: WorkEntryEntity, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var targetPhone by remember { mutableStateOf(entry.mobileNumber.ifEmpty { "91" }) }
+
+    val hours = entry.durationMinutes / 60
+    val mins = entry.durationMinutes % 60
+    val bakaya = entry.totalBill - entry.paidAmount
+    val msg = "Tractor Book Bill:\nKisan: ${entry.farmerName} (${entry.village})\nWork: ${entry.workType}\nTime: ${hours}h ${mins}m\nTotal Bill: ₹${entry.totalBill}\nPaid: ₹${entry.paidAmount}\nBakaya: ₹$bakaya\nPayment Mode: ${entry.paymentMode}\nThank you!"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Share Bill on WhatsApp") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Enter any WhatsApp mobile number to send this bill:")
+                OutlinedTextField(
+                    value = targetPhone,
+                    onValueChange = { targetPhone = it },
+                    label = { Text("Mobile Number (with country code)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        data = Uri.parse("https://api.whatsapp.com/send?phone=$targetPhone&text=${Uri.encode(msg)}")
+                    }
+                    try {
+                        context.startActivity(intent)
+                    } catch (e: Exception) {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, msg)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, "Share Bill"))
+                    }
+                    onDismiss()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+            ) {
+                Text("Send on WhatsApp")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+fun RecordPaymentDialog(entry: WorkEntryEntity, viewModel: TractorViewModel, onDismiss: () -> Unit) {
+    var amountStr by remember { mutableStateOf("${entry.totalBill - entry.paidAmount}") }
+    var paymentMode by remember { mutableStateOf("Cash") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Paisa Jama Karein (Receive Payment)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Farmer: ${entry.farmerName} | Pending Bakaya: ₹${entry.totalBill - entry.paidAmount}")
+                OutlinedTextField(value = amountStr, onValueChange = { amountStr = it }, label = { Text("Amount Received (₹)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Mode:")
+                    RadioButton(selected = paymentMode == "Cash", onClick = { paymentMode = "Cash" })
+                    Text("Cash")
+                    RadioButton(selected = paymentMode == "UPI", onClick = { paymentMode = "UPI" })
+                    Text("UPI")
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val amt = amountStr.toDoubleOrNull() ?: 0.0
+                    if (amt > 0) {
+                        viewModel.recordPayment(entry, amt, paymentMode)
+                        onDismiss()
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+            ) {
+                Text("Confirm Payment")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

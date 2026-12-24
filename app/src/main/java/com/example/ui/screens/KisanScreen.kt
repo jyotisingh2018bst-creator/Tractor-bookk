@@ -1,0 +1,371 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import androidx.core.content.FileProvider
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.WorkEntryEntity
+import com.example.ui.theme.ForestGreen
+import com.example.ui.theme.HarvestYellow
+import com.example.utils.PdfGenerator
+import com.example.viewmodel.TractorViewModel
+import java.text.SimpleDateFormat
+import java.util.*
+
+data class FarmerSummary(
+    val farmerName: String,
+    val village: String,
+    val entries: List<WorkEntryEntity>,
+    val totalMinutes: Int,
+    val totalBill: Double,
+    val totalPaid: Double,
+    val totalBakaya: Double
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KisanScreen(viewModel: TractorViewModel) {
+    val entries by viewModel.entries.collectAsState()
+    var selectedFarmerKey by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val farmerMap = mutableMapOf<Pair<String, String>, MutableList<WorkEntryEntity>>()
+    for (entry in entries) {
+        val key = Pair(entry.farmerName.trim(), entry.village.trim())
+        farmerMap.getOrPut(key) { mutableListOf() }.add(entry)
+    }
+
+    val farmerSummaries = farmerMap.map { (key, list) ->
+        val totalMins = list.sumOf { it.durationMinutes }
+        val bill = list.sumOf { it.totalBill }
+        val paid = list.sumOf { it.paidAmount }
+        FarmerSummary(
+            farmerName = key.first,
+            village = key.second,
+            entries = list,
+            totalMinutes = totalMins,
+            totalBill = bill,
+            totalPaid = paid,
+            totalBakaya = bill - paid
+        )
+    }.filter {
+        it.farmerName.contains(searchQuery, ignoreCase = true) ||
+                it.village.contains(searchQuery, ignoreCase = true)
+    }.sortedByDescending { it.totalBakaya }
+
+    val activeFarmerSummary = selectedFarmerKey?.let { key ->
+        farmerSummaries.find { it.farmerName == key.first && it.village == key.second }
+    }
+
+    if (activeFarmerSummary != null) {
+        FarmerKhataDetailScreen(
+            summary = activeFarmerSummary,
+            viewModel = viewModel,
+            onBack = { selectedFarmerKey = null }
+        )
+    } else {
+        Scaffold(
+            topBar = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Kisan Khata (Farmer Ledgers)", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Kisan ya Gaon khojo...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Default.Clear, contentDescription = null) }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        ) { paddingVals ->
+            if (farmerSummaries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingVals),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.People, contentDescription = null, modifier = Modifier.size(64.dp), tint = Color.Gray)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Koi Kisan Khata nahi hai", color = Color.Gray, fontSize = 16.sp)
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingVals),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(farmerSummaries) { summary ->
+                        FarmerSummaryCard(summary = summary, onClick = { selectedFarmerKey = Pair(summary.farmerName, summary.village) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FarmerSummaryCard(summary: FarmerSummary, onClick: () -> Unit) {
+    val hours = summary.totalMinutes / 60
+    val mins = summary.totalMinutes % 60
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(text = summary.farmerName, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(text = "Gaon: ${summary.village.ifEmpty { "N/A" }} • ${summary.entries.size} entries", fontSize = 12.sp, color = Color.Gray)
+                }
+                Badge(
+                    containerColor = if (summary.totalBakaya > 0) Color(0xFFFEF2F2) else Color(0xFFF0FDF4)
+                ) {
+                    Text(
+                        text = if (summary.totalBakaya > 0) "Bakaya: ₹${summary.totalBakaya}" else "Clear",
+                        color = if (summary.totalBakaya > 0) Color(0xFFDC2626) else Color(0xFF16A34A),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Divider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("Total Time", fontSize = 11.sp, color = Color.Gray)
+                    Text("${hours}h ${mins}m", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Column {
+                    Text("Total Bill", fontSize = 11.sp, color = Color.Gray)
+                    Text("₹${summary.totalBill}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ForestGreen)
+                }
+                Column {
+                    Text("Total Paid", fontSize = 11.sp, color = Color.Gray)
+                    Text("₹${summary.totalPaid}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FarmerKhataDetailScreen(
+    summary: FarmerSummary,
+    viewModel: TractorViewModel,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val hours = summary.totalMinutes / 60
+    val mins = summary.totalMinutes % 60
+    val workBreakdown = summary.entries.groupBy { it.workType }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(summary.farmerName, fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = {
+                        try {
+                            val pdfFile = PdfGenerator.generateFarmerBillPdf(
+                                context = context,
+                                farmerName = summary.farmerName,
+                                village = summary.village,
+                                entries = summary.entries,
+                                ownerName = viewModel.ownerName,
+                                ownerPhone = viewModel.ownerPhone,
+                                tractorNumber = viewModel.tractorNumber
+                            )
+                            if (pdfFile != null && pdfFile.exists()) {
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, "application/pdf")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY)
+                                }
+                                context.startActivity(intent)
+                            }
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = "View PDF", tint = Color.Red)
+                    }
+
+                    IconButton(onClick = {
+                        try {
+                            val pdfFile = PdfGenerator.generateFarmerBillPdf(
+                                context = context,
+                                farmerName = summary.farmerName,
+                                village = summary.village,
+                                entries = summary.entries,
+                                ownerName = viewModel.ownerName,
+                                ownerPhone = viewModel.ownerPhone,
+                                tractorNumber = viewModel.tractorNumber
+                            )
+                            if (pdfFile != null && pdfFile.exists()) {
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/pdf"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                val chooser = Intent.createChooser(intent, "Share PDF Bill via").apply {
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(chooser)
+                            }
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }) {
+                        Icon(Icons.Default.Share, contentDescription = "Share PDF", tint = ForestGreen)
+                    }
+                }
+            )
+        }
+    ) { paddingVals ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingVals),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("Ledger Summary", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ForestGreen)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Village: ${summary.village.ifEmpty { "N/A" }}", fontSize = 13.sp)
+                        Text("Mobile: ${summary.entries.firstOrNull()?.mobileNumber ?: "N/A"}", fontSize = 13.sp)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Total Time: ${hours}h ${mins}m", fontWeight = FontWeight.SemiBold)
+                            Text("Total Bill: ₹${summary.totalBill}", fontWeight = FontWeight.Bold, color = ForestGreen)
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Paid: ₹${summary.totalPaid}", color = Color(0xFF16A34A))
+                            Text("Bakaya: ₹${summary.totalBakaya}", color = if (summary.totalBakaya > 0) Color(0xFFDC2626) else ForestGreen, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text("Work-wise Breakdown", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+
+            items(workBreakdown.toList()) { (workType, list) ->
+                val wMins = list.sumOf { it.durationMinutes }
+                val wBill = list.sumOf { it.totalBill }
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(workType, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("${list.size} sessions • ${wMins / 60}h ${wMins % 60}m", fontSize = 12.sp, color = Color.Gray)
+                        }
+                        Text("₹$wBill", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ForestGreen)
+                    }
+                }
+            }
+
+            item {
+                Text("Chronological History", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+
+            items(summary.entries.sortedByDescending { it.date }) { entry ->
+                val dateStr = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(entry.date))
+                val eHours = entry.durationMinutes / 60
+                val eMins = entry.durationMinutes % 60
+                val eBakaya = entry.totalBill - entry.paidAmount
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(entry.workType, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(dateStr, fontSize = 12.sp, color = Color.Gray)
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("Time: ${eHours}h ${eMins}m @ ₹${entry.ratePerHour}/hr", fontSize = 12.sp)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Bill: ₹${entry.totalBill} | Paid: ₹${entry.paidAmount} (${entry.paymentMode})", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Text(if (eBakaya > 0) "Due: ₹$eBakaya" else "Paid", fontSize = 12.sp, color = if (eBakaya > 0) Color.Red else Color(0xFF16A34A), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

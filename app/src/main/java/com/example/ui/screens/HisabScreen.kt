@@ -6,7 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -24,6 +26,17 @@ import com.example.ui.theme.HarvestYellow
 import com.example.viewmodel.TractorViewModel
 import java.text.SimpleDateFormat
 import java.util.*
+
+val workTypeRates = mapOf(
+    "Rotavator" to 1200.0,
+    "Cultivator" to 900.0,
+    "Harrow" to 1000.0,
+    "Trolley" to 800.0,
+    "Plough" to 1100.0,
+    "Gehu Thresher" to 1600.0,
+    "Dhan Thresher" to 1800.0,
+    "Custom" to 1000.0
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,7 +78,6 @@ fun HisabScreen(viewModel: TractorViewModel) {
             ) {
                 Text("Hisab Kitab (All Entries)", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
 
-                // Search Bar
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
@@ -83,7 +95,6 @@ fun HisabScreen(viewModel: TractorViewModel) {
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Filter Pills
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -284,66 +295,70 @@ fun AddEditWorkDialog(
     val initialMinutes = existingEntry?.durationMinutes ?: 60
     var hoursStr by remember { mutableStateOf((initialMinutes / 60).toString()) }
     var minsStr by remember { mutableStateOf((initialMinutes % 60).toString()) }
-    var rateStr by remember { mutableStateOf((existingEntry?.ratePerHour ?: viewModel.defaultRate).toString()) }
+
+    val defaultRateForType = workTypeRates[workType] ?: viewModel.defaultRate
+    var rateStr by remember { mutableStateOf((existingEntry?.ratePerHour ?: defaultRateForType).toString()) }
+
     var paidStr by remember { mutableStateOf((existingEntry?.paidAmount ?: 0.0).toString()) }
     var paymentMode by remember { mutableStateOf(existingEntry?.paymentMode ?: "Cash") }
     var notes by remember { mutableStateOf(existingEntry?.notes ?: "") }
     var expandedWork by remember { mutableStateOf(false) }
 
-    val workTypes = listOf("Rotavator", "Cultivator", "Harrow", "Trolley", "Plough", "Thresher", "Custom")
+    val workTypes = listOf("Rotavator", "Cultivator", "Harrow", "Trolley", "Plough", "Gehu Thresher", "Dhan Thresher", "Custom")
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (existingEntry == null) "Naya Hisab Jodein" else "Hisab Edit Karein") },
         text = {
-            LazyColumn(
+            // Use verticalScroll on Column to ensure smooth scrolling without gesture conflicts
+            Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp)
             ) {
-                item {
-                    OutlinedTextField(value = farmerName, onValueChange = { farmerName = it }, label = { Text("Kisan Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-                item {
-                    OutlinedTextField(value = village, onValueChange = { village = it }, label = { Text("Village / Gaon") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-                item {
-                    OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-                item {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { expandedWork = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Work Type: $workType")
-                        }
-                        DropdownMenu(expanded = expandedWork, onDismissRequest = { expandedWork = false }) {
-                            workTypes.forEach { wt ->
-                                DropdownMenuItem(text = { Text(wt) }, onClick = { workType = wt; expandedWork = false })
-                            }
-                        }
+                OutlinedTextField(value = farmerName, onValueChange = { farmerName = it }, label = { Text("Kisan Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = village, onValueChange = { village = it }, label = { Text("Village / Gaon") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { expandedWork = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Work Type: $workType (₹${workTypeRates[workType] ?: 1000}/hr)")
                     }
-                }
-                item {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = hoursStr, onValueChange = { hoursStr = it }, label = { Text("Hours") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = minsStr, onValueChange = { minsStr = it }, label = { Text("Mins") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text("Rate (₹/hr)") }, singleLine = true, modifier = Modifier.weight(1f))
-                    }
-                }
-                item {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = paidStr, onValueChange = { paidStr = it }, label = { Text("Paid Amount (₹)") }, singleLine = true, modifier = Modifier.weight(1f))
-                        Box(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(selected = paymentMode == "Cash", onClick = { paymentMode = "Cash" })
-                                Text("Cash")
-                                RadioButton(selected = paymentMode == "UPI", onClick = { paymentMode = "UPI" })
-                                Text("UPI")
-                            }
+                    DropdownMenu(expanded = expandedWork, onDismissRequest = { expandedWork = false }) {
+                        workTypes.forEach { wt ->
+                            DropdownMenuItem(
+                                text = { Text("$wt (₹${workTypeRates[wt]})") },
+                                onClick = {
+                                    workType = wt
+                                    workTypeRates[wt]?.let { rateStr = it.toString() }
+                                    expandedWork = false
+                                }
+                            )
                         }
                     }
                 }
-                item {
-                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes / Remarks") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = hoursStr, onValueChange = { hoursStr = it }, label = { Text("Hours") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = minsStr, onValueChange = { minsStr = it }, label = { Text("Mins") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text("Rate (₹/hr)") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = paidStr, onValueChange = { paidStr = it }, label = { Text("Paid Amount (₹)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    Box(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = paymentMode == "Cash", onClick = { paymentMode = "Cash" })
+                            Text("Cash")
+                            RadioButton(selected = paymentMode == "UPI", onClick = { paymentMode = "UPI" })
+                            Text("UPI")
+                        }
+                    }
+                }
+
+                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes / Remarks") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
@@ -353,7 +368,7 @@ fun AddEditWorkDialog(
                         val h = hoursStr.toIntOrNull() ?: 0
                         val m = minsStr.toIntOrNull() ?: 0
                         val totalMins = (h * 60) + m
-                        val rate = rateStr.toDoubleOrNull() ?: viewModel.defaultRate
+                        val rate = rateStr.toDoubleOrNull() ?: (workTypeRates[workType] ?: viewModel.defaultRate)
                         val paid = paidStr.toDoubleOrNull() ?: 0.0
 
                         if (existingEntry == null) {

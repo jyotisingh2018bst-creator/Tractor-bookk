@@ -15,25 +15,25 @@ class TractorRepository(context: Context) {
     suspend fun delete(entry: WorkEntryEntity) = workDao.deleteEntry(entry)
     suspend fun deleteAll() = workDao.deleteAll()
 
-    // Settings & Profile
+    // Settings & Profile (default empty as requested)
     var ownerName: String
-        get() = prefs.getString("owner_name", "Suraj Kumar") ?: "Suraj Kumar"
+        get() = prefs.getString("owner_name", "") ?: ""
         set(value) = prefs.edit().putString("owner_name", value).apply()
 
     var ownerPhone: String
-        get() = prefs.getString("owner_phone", "9876543210") ?: "9876543210"
+        get() = prefs.getString("owner_phone", "") ?: ""
         set(value) = prefs.edit().putString("owner_phone", value).apply()
 
     var tractorNumber: String
-        get() = prefs.getString("tractor_number", "HR-26-AB-1234") ?: "HR-26-AB-1234"
+        get() = prefs.getString("tractor_number", "") ?: ""
         set(value) = prefs.edit().putString("tractor_number", value).apply()
 
     var upiId: String
-        get() = prefs.getString("upi_id", "tractorbook@paytm") ?: "tractorbook@paytm"
+        get() = prefs.getString("upi_id", "") ?: ""
         set(value) = prefs.edit().putString("upi_id", value).apply()
 
     var defaultRate: Double
-        get() = prefs.getFloat("default_rate", 600f).toDouble()
+        get() = prefs.getFloat("default_rate", 1000f).toDouble()
         set(value) = prefs.edit().putFloat("default_rate", value.toFloat()).apply()
 
     var isLoggedIn: Boolean

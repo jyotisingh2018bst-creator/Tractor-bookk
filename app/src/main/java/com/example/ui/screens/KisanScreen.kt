@@ -128,7 +128,11 @@ fun KisanScreen(viewModel: TractorViewModel) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(farmerSummaries) { summary ->
-                        FarmerSummaryCard(summary = summary, onClick = { selectedFarmerKey = Pair(summary.farmerName, summary.village) })
+                        FarmerSummaryCard(
+                            summary = summary,
+                            viewModel = viewModel,
+                            onClick = { selectedFarmerKey = Pair(summary.farmerName, summary.village) }
+                        )
                     }
                 }
             }
@@ -137,7 +141,12 @@ fun KisanScreen(viewModel: TractorViewModel) {
 }
 
 @Composable
-fun FarmerSummaryCard(summary: FarmerSummary, onClick: () -> Unit) {
+fun FarmerSummaryCard(
+    summary: FarmerSummary,
+    viewModel: TractorViewModel,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
     val hours = summary.totalMinutes / 60
     val mins = summary.totalMinutes % 60
 
@@ -177,7 +186,8 @@ fun FarmerSummaryCard(summary: FarmerSummary, onClick: () -> Unit) {
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
                     Text("Total Time", fontSize = 11.sp, color = Color.Gray)
@@ -190,6 +200,66 @@ fun FarmerSummaryCard(summary: FarmerSummary, onClick: () -> Unit) {
                 Column {
                     Text("Total Paid", fontSize = 11.sp, color = Color.Gray)
                     Text("₹${summary.totalPaid}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                // Direct PDF Action Buttons in List
+                Row {
+                    IconButton(onClick = {
+                        try {
+                            val pdfFile = PdfGenerator.generateFarmerBillPdf(
+                                context = context,
+                                farmerName = summary.farmerName,
+                                village = summary.village,
+                                entries = summary.entries,
+                                ownerName = viewModel.ownerName,
+                                ownerPhone = viewModel.ownerPhone,
+                                tractorNumber = viewModel.tractorNumber
+                            )
+                            if (pdfFile != null && pdfFile.exists()) {
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, "application/pdf")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY)
+                                }
+                                context.startActivity(intent)
+                            }
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = "PDF", tint = Color.Red)
+                    }
+
+                    IconButton(onClick = {
+                        try {
+                            val pdfFile = PdfGenerator.generateFarmerBillPdf(
+                                context = context,
+                                farmerName = summary.farmerName,
+                                village = summary.village,
+                                entries = summary.entries,
+                                ownerName = viewModel.ownerName,
+                                ownerPhone = viewModel.ownerPhone,
+                                tractorNumber = viewModel.tractorNumber
+                            )
+                            if (pdfFile != null && pdfFile.exists()) {
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/pdf"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                val chooser = Intent.createChooser(intent, "Share PDF Bill").apply {
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(chooser)
+                            }
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.Share, contentDescription = "Share PDF", tint = ForestGreen)
+                    }
                 }
             }
         }
@@ -242,7 +312,7 @@ fun FarmerKhataDetailScreen(
                             e.printStackTrace()
                         }
                     }) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = "View PDF", tint = Color.Red)
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = "Download PDF", tint = Color.Red)
                     }
 
                     IconButton(onClick = {
@@ -263,7 +333,7 @@ fun FarmerKhataDetailScreen(
                                     putExtra(Intent.EXTRA_STREAM, uri)
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
-                                val chooser = Intent.createChooser(intent, "Share PDF Bill via").apply {
+                                val chooser = Intent.createChooser(intent, "Share PDF Bill").apply {
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
                                 context.startActivity(chooser)

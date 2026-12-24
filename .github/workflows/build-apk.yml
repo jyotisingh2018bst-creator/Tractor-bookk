@@ -46,27 +46,14 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Create temporary debug keystore
+      - name: Restore persistent debug keystore
         run: |
-          if [ -f "./debug.keystore" ]; then
-            echo "./debug.keystore already exists."
+          if [ -f "debug.keystore.base64" ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+            echo "Persistent debug.keystore restored successfully."
           else
-            echo "Generating temporary debug.keystore..."
-            keytool -genkey -v \
-              -keystore ./debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-            if [ -f "./debug.keystore" ]; then
-              echo "./debug.keystore successfully created."
-            else
-              echo "Error: Failed to create ./debug.keystore"
-              exit 1
-            fi
+            echo "Error: debug.keystore.base64 not found!"
+            exit 1
           fi
 
       - name: Build the debug APK
@@ -142,7 +129,7 @@ jobs:
           - Source commit SHA: ${TARGET_COMMIT}
           - The APK is intended for testing.
           - The APK is not a Play Store production release.
-          - The APK is signed only with a temporary debug keystore."
+          - The APK is signed with the persistent debug keystore for seamless in-place updates."
           
           echo "Creating GitHub Release $TAG..."
           gh release create "$TAG" \
@@ -178,13 +165,13 @@ jobs:
             echo "✅ **Debug APK successfully built and published to GitHub Releases!**" >> $GITHUB_STEP_SUMMARY
             echo "- **Release Page:** [$RELEASE_URL]($RELEASE_URL)" >> $GITHUB_STEP_SUMMARY
             echo "- **APK Asset:** \`$ASSET_FILENAME\` (download from release Assets section)" >> $GITHUB_STEP_SUMMARY
-            echo "- **Backup:** The normal GitHub Actions artifact \`app-debug-apk\` is also available." >> $GITHUB_STEP_SUMMARY
+            echo "- **Seamless Updates:** Signed with persistent keystore for direct in-place updates without uninstallation." >> $GITHUB_STEP_SUMMARY
           else
             echo "=== Warning: Release Publishing Failed ==="
             echo "Warning: GitHub Release publishing failed or was skipped, but the APK build and artifact upload succeeded successfully."
             
             echo "### GitHub Release & APK Download" >> $GITHUB_STEP_SUMMARY
-            echo "⚠️ **GitHub Release publishing failed, but APK build succeeded!**" >>$GITHUB_STEP_SUMMARY
+            echo "⚠️ **GitHub Release publishing failed, but APK build succeeded!**" >> $GITHUB_STEP_SUMMARY
             echo "- The APK was successfully built and uploaded as the Actions artifact **`app-debug-apk`**." >> $GITHUB_STEP_SUMMARY
             echo "- You can download it directly from the workflow run Summary / Artifacts section." >> $GITHUB_STEP_SUMMARY
           fi

@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
-import android.os.Environment
 import com.example.data.WorkEntryEntity
 import java.io.File
 import java.io.FileOutputStream
@@ -59,8 +58,8 @@ object PdfGenerator {
         canvas.drawRect(0f, 0f, 595f, 102f, Paint().apply { color = android.graphics.Color.parseColor("#1B5E20") })
 
         canvas.drawText("TRACTOR BOOK - PROFESSIONAL KISAN BILL", 36f, 35f, titlePaint.apply { color = android.graphics.Color.WHITE })
-        canvas.drawText("Contractor / Owner: $ownerName | Mobile: $ownerPhone", 36f, 60f, subtitlePaint.apply { color = android.graphics.Color.parseColor("#FBC02D") })
-        canvas.drawText("Tractor Number: $tractorNumber", 36f, 80f, subtitlePaint.apply { color = android.graphics.Color.WHITE })
+        canvas.drawText("Contractor / Owner: ${ownerName.ifEmpty { "N/A" }} | Mobile: ${ownerPhone.ifEmpty { "N/A" }}", 36f, 60f, subtitlePaint.apply { color = android.graphics.Color.parseColor("#FBC02D") })
+        canvas.drawText("Tractor Number: ${tractorNumber.ifEmpty { "N/A" }}", 36f, 80f, subtitlePaint.apply { color = android.graphics.Color.WHITE })
         canvas.drawText("Date: ${SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())}", 36f, 98f, subtitlePaint.apply { color = android.graphics.Color.WHITE })
 
         // Farmer Info Section
@@ -133,9 +132,8 @@ object PdfGenerator {
 
         pdfDocument.finishPage(page)
 
-        val docsDir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir
-        if (!docsDir.exists()) docsDir.mkdirs()
-        val file = File(docsDir, "TractorBook_${farmerName.replace(" ", "_")}_Bill.pdf")
+        // Use cacheDir to guarantee reliable sharing and viewing across all devices and Android versions
+        val file = File(context.cacheDir, "TractorBook_${farmerName.replace(" ", "_")}_Bill.pdf")
         return try {
             pdfDocument.writeTo(FileOutputStream(file))
             pdfDocument.close()

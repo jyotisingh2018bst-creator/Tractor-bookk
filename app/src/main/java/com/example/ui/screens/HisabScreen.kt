@@ -310,11 +310,11 @@ fun AddEditWorkDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (existingEntry == null) "Naya Hisab Jodein" else "Hisab Edit Karein") },
         text = {
-            // Use verticalScroll on Column to ensure smooth scrolling without gesture conflicts
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 4.dp)
             ) {

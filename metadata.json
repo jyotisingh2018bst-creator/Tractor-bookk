@@ -1,0 +1,6 @@
+{
+  "name": "Tractor Book",
+  "description": "Manage field work accounts, live work timers, farmer ledgers, UPI QR payments, and branded PDF bills for Indian tractor owners.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

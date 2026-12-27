@@ -86,6 +86,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     init {
         if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
             syncFromCloud(userPhoneOrEmail)
+            loadCloudSettings(userPhoneOrEmail)
         }
         checkForAppUpdate()
     }
@@ -155,11 +156,51 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
 
     fun syncFromCloud(userKey: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val cloudEntries = firestoreSync.fetchCloudEntries(userKey)
+            val cloudEntries = firestoreSync.fetchAllTransactions(userKey)
             if (cloudEntries.isNotEmpty()) {
                 for (entry in cloudEntries) {
                     repository.insert(entry)
                 }
+            }
+        }
+    }
+
+    fun manualSyncCloud() {
+        if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
+            syncFromCloud(userPhoneOrEmail)
+            // Also upload all local entries to cloud to ensure two-way sync
+            viewModelScope.launch(Dispatchers.IO) {
+                for (entry in entries.value) {
+                    firestoreSync.uploadTransaction(userPhoneOrEmail, entry)
+                }
+            }
+        }
+    }
+
+    fun saveCloudSettings() {
+        if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                firestoreSync.saveSettingsToCloud(
+                    userId = userPhoneOrEmail,
+                    ownerName = ownerName,
+                    ownerPhone = ownerPhone,
+                    tractorNumber = tractorNumber,
+                    upiId = upiId,
+                    defaultRate = defaultRate
+                )
+            }
+        }
+    }
+
+    private fun loadCloudSettings(userKey: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val settings = firestoreSync.fetchSettingsFromCloud(userKey)
+            if (settings != null) {
+                if (settings.containsKey("ownerName")) ownerName = settings["ownerName"] as? String ?: ownerName
+                if (settings.containsKey("ownerPhone")) ownerPhone = settings["ownerPhone"] as? String ?: ownerPhone
+                if (settings.containsKey("tractorNumber")) tractorNumber = settings["tractorNumber"] as? String ?: tractorNumber
+                if (settings.containsKey("upiId")) upiId = settings["upiId"] as? String ?: upiId
+                if (settings.containsKey("defaultRate")) defaultRate = (settings["defaultRate"] as? Number)?.toDouble() ?: defaultRate
             }
         }
     }
@@ -195,7 +236,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
             val id = repository.insert(entry)
             if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
                 val savedEntry = entry.copy(id = id)
-                firestoreSync.uploadEntryToCloud(userPhoneOrEmail, savedEntry)
+                firestoreSync.uploadTransaction(userPhoneOrEmail, savedEntry)
             }
         }
     }
@@ -204,7 +245,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             repository.update(entry)
             if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
-                firestoreSync.uploadEntryToCloud(userPhoneOrEmail, entry)
+                firestoreSync.uploadTransaction(userPhoneOrEmail, entry)
             }
         }
     }
@@ -213,7 +254,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             repository.delete(entry)
             if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
-                firestoreSync.deleteEntryFromCloud(userPhoneOrEmail, entry.id)
+                firestoreSync.deleteTransaction(userPhoneOrEmail, entry.id)
             }
         }
     }
@@ -227,7 +268,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
             )
             repository.update(updated)
             if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
-                firestoreSync.uploadEntryToCloud(userPhoneOrEmail, updated)
+                firestoreSync.uploadTransaction(userPhoneOrEmail, updated)
             }
         }
     }
@@ -293,7 +334,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
                     )
                     repository.insert(entry)
                     if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
-                        firestoreSync.uploadEntryToCloud(userPhoneOrEmail, entry)
+                        firestoreSync.uploadTransaction(userPhoneOrEmail, entry)
                     }
                 }
             }

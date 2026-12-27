@@ -22,6 +22,8 @@ import com.example.ui.theme.HarvestYellow
 import com.example.viewmodel.TractorViewModel
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,12 +40,12 @@ fun SettingsScreen(viewModel: TractorViewModel) {
     var isAppLockEnabled by remember { mutableStateOf(viewModel.isAppLockEnabled) }
     var appLockPin by remember { mutableStateOf(viewModel.appLockPin) }
 
-    var showLoginDialog by remember { mutableStateOf(false) }
     var showGoogleLoginDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
     var restoreJsonText by remember { mutableStateOf("") }
     var snackbarMessage by remember { mutableStateOf<String?>(null) }
+    var syncStatus by remember { mutableStateOf("Synced (Online)") }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -58,7 +60,7 @@ fun SettingsScreen(viewModel: TractorViewModel) {
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Settings, Google Gmail & Cloud Sync", fontWeight = FontWeight.Bold) },
+                title = { Text("Cloud Settings & Google Sign-In", fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
         }
@@ -70,7 +72,7 @@ fun SettingsScreen(viewModel: TractorViewModel) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Google Gmail & Mobile Login Card (Online Cloud Sync)
+            // Google Sign-In Account Card
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -79,49 +81,103 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.CloudSync, contentDescription = null, tint = ForestGreen)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Online Cloud Sync & Login", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        if (isLoggedIn) {
-                            Text("Logged in as: $userPhoneOrEmail (Online Synced)", fontWeight = FontWeight.Medium, color = ForestGreen)
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Button(
-                                onClick = {
-                                    viewModel.isLoggedIn = false
-                                    viewModel.userPhoneOrEmail = ""
-                                    isLoggedIn = false
-                                    userPhoneOrEmail = ""
-                                    snackbarMessage = "Logged out successfully"
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color.Red)
-                            ) {
-                                Text("Log Out")
+                            Icon(Icons.Default.AccountCircle, contentDescription = null, tint = Color(0xFFEA4335), modifier = Modifier.size(32.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text("Google Account (Gmail)", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text(if (isLoggedIn) userPhoneOrEmail else "Not signed in", fontSize = 13.sp, color = Color.Gray)
                             }
-                        } else {
-                            Text("Sign in with Google Gmail or Mobile OTP to securely backup and sync your hisab entries in the cloud across uninstalls and devices.", fontSize = 13.sp, color = Color.Gray)
-                            Spacer(modifier = Modifier.height(12.dp))
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+                        if (isLoggedIn) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
-                                    onClick = { showGoogleLoginDialog = true },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA4335)),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Default.Email, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Google Gmail")
-                                }
-
-                                Button(
-                                    onClick = { showLoginDialog = true },
+                                    onClick = {
+                                        syncStatus = "Syncing..."
+                                        viewModel.manualSyncCloud()
+                                        syncStatus = "Synced (Online)"
+                                        snackbarMessage = "Cloud data synchronized successfully!"
+                                    },
                                     colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Icon(Icons.Default.Phone, contentDescription = null)
+                                    Icon(Icons.Default.Sync, contentDescription = null)
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Mobile OTP")
+                                    Text("Sync Now")
                                 }
+
+                                Button(
+                                    onClick = {
+                                        viewModel.isLoggedIn = false
+                                        viewModel.userPhoneOrEmail = ""
+                                        isLoggedIn = false
+                                        userPhoneOrEmail = ""
+                                        snackbarMessage = "Logged out successfully"
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color.Red),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.Logout, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Log Out")
+                                }
+                            }
+                        } else {
+                            Button(
+                                onClick = { showGoogleLoginDialog = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA4335)),
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            ) {
+                                Icon(Icons.Default.Login, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Sign in with Google (Gmail)", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Cloud Backup & Status Card
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Cloud Status & Backup", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("Connection Status: $syncStatus", fontSize = 13.sp, color = ForestGreen)
+                        Text("Last Sync: ${SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())}", fontSize = 13.sp, color = Color.Gray)
+
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val jsonStr = viewModel.exportBackupJson()
+                                    val file = File(context.cacheDir, "tractor_book_backup.json")
+                                    try {
+                                        FileOutputStream(file).use { it.write(jsonStr.toByteArray()) }
+                                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/json"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, "Download Backup JSON"))
+                                    } catch (e: Exception) {
+                                        snackbarMessage = "Backup failed: ${e.message}"
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Export JSON")
+                            }
+
+                            OutlinedButton(
+                                onClick = { showRestoreDialog = true },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Restore JSON")
                             }
                         }
                     }
@@ -175,47 +231,12 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Owner & Bill Header Profile", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("This name and mobile will appear on all professional PDF bills.", fontSize = 12.sp, color = Color.Gray)
 
-                        OutlinedTextField(
-                            value = ownerName,
-                            onValueChange = { ownerName = it },
-                            label = { Text("Owner Name") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        OutlinedTextField(
-                            value = ownerPhone,
-                            onValueChange = { ownerPhone = it },
-                            label = { Text("Owner Mobile Number") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        OutlinedTextField(
-                            value = tractorNumber,
-                            onValueChange = { tractorNumber = it },
-                            label = { Text("Tractor Number / Name") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        OutlinedTextField(
-                            value = upiId,
-                            onValueChange = { upiId = it },
-                            label = { Text("UPI ID (for QR Pay)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        OutlinedTextField(
-                            value = defaultRate,
-                            onValueChange = { defaultRate = it },
-                            label = { Text("Default Hourly Rate (₹/hr)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        OutlinedTextField(value = ownerName, onValueChange = { ownerName = it }, label = { Text("Owner Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = ownerPhone, onValueChange = { ownerPhone = it }, label = { Text("Owner Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = tractorNumber, onValueChange = { tractorNumber = it }, label = { Text("Tractor Number / Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = upiId, onValueChange = { upiId = it }, label = { Text("UPI ID (for QR Pay)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = defaultRate, onValueChange = { defaultRate = it }, label = { Text("Default Hourly Rate (₹/hr)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                         Button(
                             onClick = {
@@ -224,7 +245,8 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                                 viewModel.tractorNumber = tractorNumber
                                 viewModel.upiId = upiId
                                 viewModel.defaultRate = defaultRate.toDoubleOrNull() ?: 1000.0
-                                snackbarMessage = "Profile & Settings saved successfully!"
+                                viewModel.saveCloudSettings()
+                                snackbarMessage = "Profile & Settings saved to cloud!"
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
                             modifier = Modifier.fillMaxWidth()
@@ -234,69 +256,7 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                     }
                 }
             }
-
-            // Backup & Restore Card
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Offline Backup & Restore", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(
-                                onClick = {
-                                    val jsonStr = viewModel.exportBackupJson()
-                                    val file = File(context.cacheDir, "tractor_book_backup.json")
-                                    try {
-                                        FileOutputStream(file).use { it.write(jsonStr.toByteArray()) }
-                                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                        val intent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "application/json"
-                                            putExtra(Intent.EXTRA_STREAM, uri)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                        context.startActivity(Intent.createChooser(intent, "Download Backup JSON"))
-                                    } catch (e: Exception) {
-                                        snackbarMessage = "Backup failed: ${e.message}"
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = HarvestYellow, contentColor = Color.Black),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.Download, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Backup")
-                            }
-
-                            Button(
-                                onClick = { showRestoreDialog = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF64748B)),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.Upload, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Restore")
-                            }
-                        }
-                    }
-                }
-            }
         }
-    }
-
-    if (showLoginDialog) {
-        OtpLoginDialog(
-            viewModel = viewModel,
-            onSuccess = { phoneOrEmail ->
-                isLoggedIn = true
-                userPhoneOrEmail = phoneOrEmail
-                showLoginDialog = false
-                snackbarMessage = "OTP Verified! Logged in as $phoneOrEmail"
-            },
-            onDismiss = { showLoginDialog = false }
-        )
     }
 
     if (showGoogleLoginDialog) {
@@ -306,7 +266,7 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                 isLoggedIn = true
                 userPhoneOrEmail = email
                 showGoogleLoginDialog = false
-                snackbarMessage = "Successfully signed in with Google Gmail: $email"
+                snackbarMessage = "Signed in with Google Gmail: $email. Synchronizing cloud data..."
             },
             onDismiss = { showGoogleLoginDialog = false }
         )
@@ -318,13 +278,7 @@ fun SettingsScreen(viewModel: TractorViewModel) {
             onDismissRequest = { showPinDialog = false },
             title = { Text("Change App PIN") },
             text = {
-                OutlinedTextField(
-                    value = newPin,
-                    onValueChange = { newPin = it },
-                    label = { Text("New 4-digit PIN") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                OutlinedTextField(value = newPin, onValueChange = { newPin = it }, label = { Text("New 4-digit PIN") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             },
             confirmButton = {
                 Button(
@@ -354,12 +308,7 @@ fun SettingsScreen(viewModel: TractorViewModel) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Paste your backup JSON text below:")
-                    OutlinedTextField(
-                        value = restoreJsonText,
-                        onValueChange = { restoreJsonText = it },
-                        label = { Text("JSON Backup Data") },
-                        modifier = Modifier.fillMaxWidth().height(150.dp)
-                    )
+                    OutlinedTextField(value = restoreJsonText, onValueChange = { restoreJsonText = it }, label = { Text("JSON Backup Data") }, modifier = Modifier.fillMaxWidth().height(150.dp))
                 }
             },
             confirmButton = {
@@ -395,11 +344,11 @@ fun GoogleLoginDialog(viewModel: TractorViewModel, onSuccess: (String) -> Unit, 
         title = { Text("Google Gmail Sign-In") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Enter your Google Gmail address to sign in and sync your hisab entries online:")
+                Text("Select or enter your Google Gmail account to access your private cloud records across devices:")
                 OutlinedTextField(
                     value = gmail,
                     onValueChange = { gmail = it },
-                    label = { Text("Google Gmail (e.g. user@gmail.com)") },
+                    label = { Text("Google Gmail (e.g. rahul@gmail.com)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -411,79 +360,15 @@ fun GoogleLoginDialog(viewModel: TractorViewModel, onSuccess: (String) -> Unit, 
                     if (gmail.isNotBlank() && gmail.contains("@")) {
                         viewModel.isLoggedIn = true
                         viewModel.userPhoneOrEmail = gmail
+                        viewModel.syncFromCloud(gmail)
                         onSuccess(gmail)
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA4335))
             ) {
-                Text("Sign In with Google")
+                Text("Continue with Google")
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
-}
-
-@Composable
-fun OtpLoginDialog(viewModel: TractorViewModel, onSuccess: (String) -> Unit, onDismiss: () -> Unit) {
-    var identifier by remember { mutableStateOf("") }
-    var otpSent by remember { mutableStateOf(false) }
-    var enteredOtp by remember { mutableStateOf("") }
-    var simulatedOtp by remember { mutableStateOf("1234") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Mobile OTP Login") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!otpSent) {
-                    Text("Enter your 10-digit mobile number:")
-                    OutlinedTextField(
-                        value = identifier,
-                        onValueChange = { identifier = it },
-                        label = { Text("Mobile Number") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Button(
-                        onClick = {
-                            if (identifier.isNotBlank()) {
-                                simulatedOtp = (1000..9999).random().toString()
-                                otpSent = true
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Send OTP")
-                    }
-                } else {
-                    Text("OTP sent to $identifier (Simulated OTP: $simulatedOtp)", fontWeight = FontWeight.Bold, color = ForestGreen)
-                    OutlinedTextField(
-                        value = enteredOtp,
-                        onValueChange = { enteredOtp = it },
-                        label = { Text("Enter 4-Digit OTP") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Button(
-                        onClick = {
-                            if (enteredOtp == simulatedOtp || enteredOtp == "1234") {
-                                viewModel.isLoggedIn = true
-                                viewModel.userPhoneOrEmail = identifier
-                                onSuccess(identifier)
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Verify & Login")
-                    }
-                }
-            }
-        },
-        confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }

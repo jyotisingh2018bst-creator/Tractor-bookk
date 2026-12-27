@@ -1,0 +1,393 @@
+package com.example.ui.screens
+
+import android.app.DatePickerDialog
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.WorkEntryEntity
+import com.example.ui.theme.ForestGreen
+import com.example.ui.theme.HarvestYellow
+import com.example.viewmodel.TractorViewModel
+import java.util.*
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(viewModel: TractorViewModel) {
+    val entries by viewModel.entries.collectAsState()
+    val isTimerRunning by viewModel.isTimerRunning.collectAsState()
+    val timerSeconds by viewModel.timerSeconds.collectAsState()
+    val timerWorkType by viewModel.timerWorkType.collectAsState()
+    val timerRate by viewModel.timerRate.collectAsState()
+
+    var showSaveDialog by remember { mutableStateOf(false) }
+
+    // Summary calculations
+    val totalKamai = entries.sumOf { it.totalBill }
+    val totalPaid = entries.sumOf { it.paidAmount }
+    val totalBakaya = totalKamai - totalPaid
+    val totalCash = entries.filter { it.paymentMode == "Cash" }.sumOf { it.paidAmount }
+    val totalUpi = entries.filter { it.paymentMode == "UPI" }.sumOf { it.paidAmount }
+    val totalMinutes = entries.sumOf { it.durationMinutes }
+    val totalHours = totalMinutes / 60
+    val totalMinsRem = totalMinutes % 60
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Welcome Banner
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = "Namaste, ${viewModel.ownerName}!",
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Tractor: ${viewModel.tractorNumber}",
+                            color = HarvestYellow,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(HarvestYellow),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Agriculture, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+
+        // Summary Cards Grid
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SummaryCard(
+                        title = "Kul Kamai",
+                        value = "₹${totalKamai}",
+                        subtitle = "Total Earning",
+                        icon = Icons.Default.TrendingUp,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SummaryCard(
+                        title = "Kul Bakaya",
+                        value = "₹${totalBakaya}",
+                        subtitle = "Pending Due",
+                        icon = Icons.Default.Warning,
+                        iconTint = Color(0xFFDC2626),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SummaryCard(
+                        title = "Kul Mila (Cash + UPI)",
+                        value = "₹${totalPaid}",
+                        subtitle = "Cash: ₹${totalCash} | UPI: ₹${totalUpi}",
+                        icon = Icons.Default.AccountBalanceWallet,
+                        iconTint = Color(0xFF16A34A),
+                        modifier = Modifier.weight(1f)
+                    )
+                    SummaryCard(
+                        title = "Kul Time Chala",
+                        value = "${totalHours}h ${totalMinsRem}m",
+                        subtitle = "Total Running Time",
+                        icon = Icons.Default.Timer,
+                        iconTint = HarvestYellow,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Live Timer Card
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(16.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Timer, contentDescription = null, tint = ForestGreen)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Live Work Timer", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Badge(
+                            containerColor = if (isTimerRunning) Color(0xFF16A34A) else Color(0xFF64748B)
+                        ) {
+                            Text(
+                                if (isTimerRunning) "CHAL RAHA HAI" else "RUCA HUA",
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Work Type Selector & Rate
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        var expandedWork by remember { mutableStateOf(false) }
+                        val workTypes = listOf("Rotavator", "Cultivator", "Harrow", "Trolley", "Plough", "Thresher", "Custom")
+
+                        Box(modifier = Modifier.weight(1.5f)) {
+                            OutlinedButton(
+                                onClick = { expandedWork = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(timerWorkType, maxLines = 1)
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                            }
+                            DropdownMenu(expanded = expandedWork, onDismissRequest = { expandedWork = false }) {
+                                workTypes.forEach { wt ->
+                                    DropdownMenuItem(
+                                        text = { Text(wt) },
+                                        onClick = {
+                                            viewModel.setTimerWorkType(wt)
+                                            expandedWork = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = timerRate.toString(),
+                            onValueChange = { val d = it.toDoubleOrNull(); if (d != null) viewModel.setTimerRate(d) },
+                            label = { Text("Rate (₹/hr)") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    // Timer Display
+                    val hours = timerSeconds / 3600
+                    val mins = (timerSeconds % 3600) / 60
+                    val secs = timerSeconds % 60
+                    val timeFormatted = String.format(Locale.getDefault(), "%02d:%02d:%02d", hours, mins, secs)
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.background)
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = timeFormatted,
+                            fontSize = 40.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    // Timer Controls
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (!isTimerRunning) {
+                            Button(
+                                onClick = { viewModel.startTimer() },
+                                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                                modifier = Modifier.weight(1f).height(50.dp)
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Start", fontSize = 16.sp)
+                            }
+                        } else {
+                            Button(
+                                onClick = { viewModel.pauseTimer() },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
+                                modifier = Modifier.weight(1f).height(50.dp)
+                            ) {
+                                Icon(Icons.Default.Pause, contentDescription = null)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Pause", fontSize = 16.sp)
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { viewModel.resetTimer() },
+                            modifier = Modifier.weight(1f).height(50.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Reset", fontSize = 16.sp)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Button(
+                        onClick = { showSaveDialog = true },
+                        enabled = timerSeconds > 60,
+                        colors = ButtonDefaults.buttonColors(containerColor = HarvestYellow, contentColor = Color.Black),
+                        modifier = Modifier.fillMaxWidth().height(50.dp)
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Save Timer to Hisab", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSaveDialog) {
+        SaveTimerDialog(
+            viewModel = viewModel,
+            elapsedSeconds = timerSeconds,
+            workType = timerWorkType,
+            rate = timerRate,
+            onDismiss = { showSaveDialog = false }
+        )
+    }
+}
+
+@Composable
+fun SummaryCard(
+    title: String,
+    value: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = title, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontWeight = FontWeight.Medium)
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(text = value, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(text = subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+        }
+    }
+}
+
+@Composable
+fun SaveTimerDialog(
+    viewModel: TractorViewModel,
+    elapsedSeconds: Long,
+    workType: String,
+    rate: Double,
+    onDismiss: () -> Unit
+) {
+    var farmerName by remember { mutableStateOf("") }
+    var village by remember { mutableStateOf("") }
+    var mobile by remember { mutableStateOf("") }
+    var paidAmount by remember { mutableStateOf("0") }
+    var paymentMode by remember { mutableStateOf("Cash") }
+
+    val totalMinutes = ((elapsedSeconds + 59) / 60).toInt() // round up
+    val calculatedBill = kotlin.math.round((totalMinutes / 60.0) * rate * 100.0) / 100.0
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Save Timer Work to Hisab") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Duration: ${totalMinutes / 60}h ${totalMinutes % 60}m | Bill: ₹$calculatedBill", fontWeight = FontWeight.Bold, color = ForestGreen)
+                OutlinedTextField(value = farmerName, onValueChange = { farmerName = it }, label = { Text("Kisan Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = village, onValueChange = { village = it }, label = { Text("Village / Gaon") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = paidAmount, onValueChange = { paidAmount = it }, label = { Text("Paid Amount (₹)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Mode:")
+                    RadioButton(selected = paymentMode == "Cash", onClick = { paymentMode = "Cash" })
+                    Text("Cash")
+                    RadioButton(selected = paymentMode == "UPI", onClick = { paymentMode = "UPI" })
+                    Text("UPI")
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (farmerName.isNotBlank()) {
+                        viewModel.addEntry(
+                            farmerName = farmerName,
+                            village = village,
+                            mobileNumber = mobile,
+                            workType = workType,
+                            date = System.currentTimeMillis(),
+                            durationMinutes = totalMinutes,
+                            ratePerHour = rate,
+                            paidAmount = paidAmount.toDoubleOrNull() ?: 0.0,
+                            paymentMode = paymentMode,
+                            notes = "Saved from Live Timer"
+                        )
+                        viewModel.resetTimer()
+                        onDismiss()
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+            ) {
+                Text("Save Entry")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

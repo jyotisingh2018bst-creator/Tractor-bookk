@@ -1,7 +1,5 @@
 package com.example.ui
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -10,7 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import com.example.ui.screens.*
 import com.example.viewmodel.TractorViewModel
 
@@ -24,40 +21,8 @@ sealed class Screen(val route: String, val title: String, val icon: ImageVector)
 
 @Composable
 fun MainScreen(viewModel: TractorViewModel) {
-    val context = LocalContext.current
     val isAppLockEnabled = viewModel.isAppLockEnabled
     val isUnlocked by viewModel.isUnlocked.collectAsState()
-    val updateInfo by viewModel.updateInfo.collectAsState()
-
-    if (updateInfo != null) {
-        val (tagName, releaseUrl) = updateInfo!!
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissUpdate(tagName) },
-            title = { Text("Naya Update Uplabdh Hai!") },
-            text = { Text("Tractor Book ka naya version ($tagName) GitHub Releases par uplabdh hai. Naye features aur bug fixes ke liye abhi update karein.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        try {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(releaseUrl))
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                        viewModel.dismissUpdate(tagName)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Text("Update Now")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.dismissUpdate(tagName) }) {
-                    Text("Baad Mein")
-                }
-            }
-        )
-    }
 
     if (isAppLockEnabled && !isUnlocked) {
         AppLockScreen(viewModel = viewModel, onUnlocked = {})

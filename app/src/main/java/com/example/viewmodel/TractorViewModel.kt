@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.FirestoreSyncManager
 import com.example.data.TractorRepository
 import com.example.data.WorkEntryEntity
-import com.example.utils.UpdateChecker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -80,30 +79,11 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     private val _isUnlocked = MutableStateFlow(false)
     val isUnlocked: StateFlow<Boolean> = _isUnlocked.asStateFlow()
 
-    private val _updateInfo = MutableStateFlow<Pair<String, String>?>(null)
-    val updateInfo: StateFlow<Pair<String, String>?> = _updateInfo.asStateFlow()
-
     init {
         if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
             syncFromCloud(userPhoneOrEmail)
             loadCloudSettings(userPhoneOrEmail)
         }
-        checkForAppUpdate()
-    }
-
-    private fun checkForAppUpdate() {
-        viewModelScope.launch {
-            val release = UpdateChecker.checkForLatestRelease(getApplication())
-            if (release != null) {
-                _updateInfo.value = release
-            }
-        }
-    }
-
-    fun dismissUpdate(tagName: String) {
-        val prefs = getApplication<Application>().getSharedPreferences("tractor_book_prefs", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putString("dismissed_update_version", tagName).apply()
-        _updateInfo.value = null
     }
 
     fun unlockApp() {
@@ -168,7 +148,6 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     fun manualSyncCloud() {
         if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
             syncFromCloud(userPhoneOrEmail)
-            // Also upload all local entries to cloud to ensure two-way sync
             viewModelScope.launch(Dispatchers.IO) {
                 for (entry in entries.value) {
                     firestoreSync.uploadTransaction(userPhoneOrEmail, entry)

@@ -7,7 +7,6 @@ plugins {
 
 android {
   namespace = "com.example"
-  buildToolsVersion = "37.0.0"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {

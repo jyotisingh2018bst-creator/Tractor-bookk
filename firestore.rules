@@ -1,8 +1,24 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    function googleOwner(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    match /users/{uid}/transactions/{id} {
+      allow read, delete: if googleOwner(uid);
+      allow create, update: if googleOwner(uid)
+        && request.resource.data.id is int
+        && request.resource.data.farmerName is string
+        && request.resource.data.durationMinutes is int
+        && request.resource.data.durationMinutes >= 0
+        && request.resource.data.totalBill is number
+        && request.resource.data.totalBill >= 0
+        && request.resource.data.paidAmount is number
+        && request.resource.data.paidAmount >= 0;
+    }
+    match /users/{uid}/settings/{id} {
+      allow read, write: if googleOwner(uid) && id == 'profile';
     }
   }
 }

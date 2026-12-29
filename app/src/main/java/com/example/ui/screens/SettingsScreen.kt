@@ -1,376 +1,157 @@
 package com.example.ui.screens
 
-import android.content.Intent
-import androidx.core.content.FileProvider
-import androidx.compose.foundation.background
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.ForestGreen
-import com.example.ui.theme.HarvestYellow
 import com.example.viewmodel.TractorViewModel
-import java.io.File
-import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.*
+import kotlinx.coroutines.launch
+
+private fun Context.activity(): Activity? = when(this) { is Activity -> this; is ContextWrapper -> baseContext.activity(); else -> null }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(viewModel: TractorViewModel) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val user by viewModel.user.collectAsState()
+    val status by viewModel.syncStatus.collectAsState()
+    val lastSync by viewModel.lastSync.collectAsState()
+    val busy by viewModel.busy.collectAsState()
+    val message by viewModel.message.collectAsState()
+    val legacyCount by viewModel.legacyCount.collectAsState()
+    val settingsVersion by viewModel.settingsVersion.collectAsState()
     var ownerName by remember { mutableStateOf(viewModel.ownerName) }
     var ownerPhone by remember { mutableStateOf(viewModel.ownerPhone) }
     var tractorNumber by remember { mutableStateOf(viewModel.tractorNumber) }
     var upiId by remember { mutableStateOf(viewModel.upiId) }
     var defaultRate by remember { mutableStateOf(viewModel.defaultRate.toString()) }
-    var isLoggedIn by remember { mutableStateOf(viewModel.isLoggedIn) }
-    var userPhoneOrEmail by remember { mutableStateOf(viewModel.userPhoneOrEmail) }
-
-    var isAppLockEnabled by remember { mutableStateOf(viewModel.isAppLockEnabled) }
-    var appLockPin by remember { mutableStateOf(viewModel.appLockPin) }
-
-    var showGoogleLoginDialog by remember { mutableStateOf(false) }
-    var showPinDialog by remember { mutableStateOf(false) }
-    var showRestoreDialog by remember { mutableStateOf(false) }
-    var restoreJsonText by remember { mutableStateOf("") }
-    var snackbarMessage by remember { mutableStateOf<String?>(null) }
-    var syncStatus by remember { mutableStateOf("Synced (Online)") }
-
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    LaunchedEffect(snackbarMessage) {
-        snackbarMessage?.let {
-            snackbarHostState.showSnackbar(it)
-            snackbarMessage = null
+    var editing by remember { mutableStateOf(false) }
+    LaunchedEffect(settingsVersion) { if (!editing) {
+        ownerName = viewModel.ownerName; ownerPhone = viewModel.ownerPhone; tractorNumber = viewModel.tractorNumber
+        upiId = viewModel.upiId; defaultRate = viewModel.defaultRate.toString()
+    } }
+    var lockEnabled by remember { mutableStateOf(viewModel.isAppLockEnabled) }
+    var showPin by remember { mutableStateOf(false) }
+    var showMigrate by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf<String?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(message) { if (message.isNotBlank()) { snackbar.showSnackbar(message); viewModel.clearMessage() } }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) try {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(viewModel.exportBackupJson().toByteArray()) } ?: error("Cannot write backup")
+            viewModel.reportMessage("Backup saved on your phone.")
+        } catch (e:Exception) { viewModel.reportMessage(e.localizedMessage ?: "Backup failed") }
+    }
+    val exportOld = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val raw = viewModel.exportLegacyBackupJson()
+                context.contentResolver.openOutputStream(uri)?.use { it.write(raw.toByteArray()) } ?: error("Cannot write backup")
+                viewModel.reportMessage("Original offline backup exported.")
+            } catch(e:Exception) { viewModel.reportMessage(e.localizedMessage ?: "Export failed") }
         }
     }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) try {
+            importText = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("Cannot read backup")
+        } catch(e:Exception) { viewModel.reportMessage(e.localizedMessage ?: "Read failed") }
+    }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = { Text("Cloud Settings & Google Sign-In", fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
-            )
-        }
-    ) { paddingVals ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingVals),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Google Sign-In Account Card
+    Scaffold(topBar = { TopAppBar(title = { Text("Settings", fontWeight = FontWeight.Bold) }) }, snackbarHost = { SnackbarHost(snackbar) }) { p ->
+        LazyColumn(Modifier.fillMaxSize().padding(p), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.AccountCircle, contentDescription = null, tint = Color(0xFFEA4335), modifier = Modifier.size(32.dp))
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text("Google Account (Gmail)", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                Text(if (isLoggedIn) userPhoneOrEmail else "Not signed in", fontSize = 13.sp, color = Color.Gray)
+                            Icon(Icons.Default.AccountCircle, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)) {
+                                Text(user?.displayName ?: "Google Account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(user?.email.orEmpty(), style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        Spacer(modifier = Modifier.height(16.dp))
-                        if (isLoggedIn) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = {
-                                        syncStatus = "Syncing..."
-                                        viewModel.manualSyncCloud()
-                                        syncStatus = "Synced (Online)"
-                                        snackbarMessage = "Cloud data synchronized successfully!"
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Default.Sync, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Sync Now")
-                                }
-
-                                Button(
-                                    onClick = {
-                                        viewModel.isLoggedIn = false
-                                        viewModel.userPhoneOrEmail = ""
-                                        isLoggedIn = false
-                                        userPhoneOrEmail = ""
-                                        snackbarMessage = "Logged out successfully"
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color.Red),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Default.Logout, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Log Out")
-                                }
-                            }
-                        } else {
-                            Button(
-                                onClick = { showGoogleLoginDialog = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA4335)),
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
-                            ) {
-                                Icon(Icons.Default.Login, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Sign in with Google (Gmail)", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            }
+                        Text(status, fontWeight = FontWeight.Bold, color = if (status == "Synced") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                        Text("Last confirmed sync: ${lastSync.ifBlank { "Not yet confirmed" }}", style = MaterialTheme.typography.bodySmall)
+                        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = viewModel::manualSyncCloud, enabled = !busy, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Sync,null); Spacer(Modifier.width(5.dp)); Text("Sync now") }
+                            OutlinedButton(onClick = { context.activity()?.let(viewModel::logout) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Log out") }
                         }
                     }
                 }
             }
-
-            // Cloud Backup & Status Card
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Cloud Status & Backup", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("Connection Status: $syncStatus", fontSize = 13.sp, color = ForestGreen)
-                        Text("Last Sync: ${SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())}", fontSize = 13.sp, color = Color.Gray)
-
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    val jsonStr = viewModel.exportBackupJson()
-                                    val file = File(context.cacheDir, "tractor_book_backup.json")
-                                    try {
-                                        FileOutputStream(file).use { it.write(jsonStr.toByteArray()) }
-                                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                        val intent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "application/json"
-                                            putExtra(Intent.EXTRA_STREAM, uri)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                        context.startActivity(Intent.createChooser(intent, "Download Backup JSON"))
-                                    } catch (e: Exception) {
-                                        snackbarMessage = "Backup failed: ${e.message}"
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Export JSON")
-                            }
-
-                            OutlinedButton(
-                                onClick = { showRestoreDialog = true },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Restore JSON")
-                            }
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Backup & restore", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("JSON backup फोन पर रखें। Restore केवल नए records मिलाता है; मौजूदा cloud data नहीं मिटाता।")
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { export.launch("tractor-book-backup.json") }, modifier = Modifier.weight(1f)) { Text("Export JSON") }
+                            OutlinedButton(onClick = { import.launch(arrayOf("application/json","text/plain","application/octet-stream")) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Import JSON") }
+                        }
+                        if (legacyCount > 0) {
+                            HorizontalDivider()
+                            Text("$legacyCount पुराने offline records इस फोन पर हैं। सही Gmail की पुष्टि कर लें।", fontWeight = FontWeight.SemiBold)
+                            OutlinedButton(onClick = { exportOld.launch("tractor-book-legacy-backup.json") }, modifier = Modifier.fillMaxWidth()) { Text("Export old backup") }
+                            Button(onClick = { showMigrate = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Merge old records to this account") }
                         }
                     }
                 }
             }
-
-            // App Lock Card
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Security, contentDescription = null, tint = ForestGreen)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("App Lock Protection", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Owner & bill details", style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold)
+                        OutlinedTextField(ownerName,{ownerName=it;editing=true},label={Text("Owner name")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(ownerPhone,{ownerPhone=it;editing=true},label={Text("Mobile number")},singleLine=true,modifier=Modifier.fillMaxWidth(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone))
+                        OutlinedTextField(tractorNumber,{tractorNumber=it;editing=true},label={Text("Tractor number")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(upiId,{upiId=it;editing=true},label={Text("UPI ID")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(defaultRate,{defaultRate=it;editing=true},label={Text("Default hourly rate (₹)")},singleLine=true,modifier=Modifier.fillMaxWidth(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+                        Button(onClick = {
+                            val rate=defaultRate.toDoubleOrNull()
+                            if(rate == null || !rate.isFinite() || rate<0) viewModel.reportMessage("Enter a valid rate")
+                            else {
+                                viewModel.ownerName=ownerName;viewModel.ownerPhone=ownerPhone;viewModel.tractorNumber=tractorNumber;viewModel.upiId=upiId;viewModel.defaultRate=rate
+                                editing=false;viewModel.saveCloudSettings()
                             }
-                            Switch(
-                                checked = isAppLockEnabled,
-                                onCheckedChange = {
-                                    isAppLockEnabled = it
-                                    viewModel.isAppLockEnabled = it
-                                    snackbarMessage = if (it) "App Lock Enabled" else "App Lock Disabled"
-                                }
-                            )
-                        }
-
-                        if (isAppLockEnabled) {
-                            Text("Current PIN: $appLockPin", fontSize = 13.sp, color = Color.Gray)
-                            OutlinedButton(onClick = { showPinDialog = true }) {
-                                Text("Change App PIN")
-                            }
-                        }
+                        },enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text("Save profile") }
                     }
                 }
             }
-
-            // Tractor & Owner Profile Card
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Owner & Bill Header Profile", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-
-                        OutlinedTextField(value = ownerName, onValueChange = { ownerName = it }, label = { Text("Owner Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = ownerPhone, onValueChange = { ownerPhone = it }, label = { Text("Owner Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = tractorNumber, onValueChange = { tractorNumber = it }, label = { Text("Tractor Number / Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = upiId, onValueChange = { upiId = it }, label = { Text("UPI ID (for QR Pay)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = defaultRate, onValueChange = { defaultRate = it }, label = { Text("Default Hourly Rate (₹/hr)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-
-                        Button(
-                            onClick = {
-                                viewModel.ownerName = ownerName
-                                viewModel.ownerPhone = ownerPhone
-                                viewModel.tractorNumber = tractorNumber
-                                viewModel.upiId = upiId
-                                viewModel.defaultRate = defaultRate.toDoubleOrNull() ?: 1000.0
-                                viewModel.saveCloudSettings()
-                                snackbarMessage = "Profile & Settings saved to cloud!"
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Save Profile & Settings")
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Text("Screen lock (this phone)",fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f)); Switch(lockEnabled,{ v -> if(v) showPin=true else { lockEnabled=false;viewModel.isAppLockEnabled=false } })
                         }
+                        if(lockEnabled) OutlinedButton(onClick={showPin=true}) { Text("Change PIN") }
+                        Text("Firebase Project: ${viewModel.projectId}",style=MaterialTheme.typography.labelSmall)
                     }
                 }
             }
         }
     }
-
-    if (showGoogleLoginDialog) {
-        GoogleLoginDialog(
-            viewModel = viewModel,
-            onSuccess = { email ->
-                isLoggedIn = true
-                userPhoneOrEmail = email
-                showGoogleLoginDialog = false
-                snackbarMessage = "Signed in with Google Gmail: $email. Synchronizing cloud data..."
-            },
-            onDismiss = { showGoogleLoginDialog = false }
-        )
+    if(showMigrate) AlertDialog(onDismissRequest={showMigrate=false},title={Text("Merge old records?")},text={Text("Old records will be uploaded to ${user?.email}. No original data will be deleted. Internet is required.")},confirmButton={Button(onClick={showMigrate=false;viewModel.migrateLegacy()}){Text("Merge")}},dismissButton={TextButton(onClick={showMigrate=false}){Text("Cancel")}})
+    if(importText!=null) AlertDialog(onDismissRequest={importText=null},title={Text("Import backup?")},text={Text("Merge backup into ${user?.email}? Existing record IDs will remain unchanged.")},confirmButton={Button(onClick={val raw=importText;importText=null;if(raw!=null)viewModel.importBackupJson(raw)}){Text("Import")}},dismissButton={TextButton(onClick={importText=null}){Text("Cancel")}})
+    if(showPin) {
+        var pin by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest={showPin=false},title={Text("Set 4 digit PIN")},text={OutlinedTextField(pin,{pin=it.filter(Char::isDigit).take(4)},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword),label={Text("PIN")})},confirmButton={Button(onClick={viewModel.appLockPin=pin;viewModel.isAppLockEnabled=true;lockEnabled=true;viewModel.unlockApp();showPin=false},enabled=pin.length==4){Text("Save")}},dismissButton={TextButton(onClick={showPin=false}){Text("Cancel")}})
     }
-
-    if (showPinDialog) {
-        var newPin by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showPinDialog = false },
-            title = { Text("Change App PIN") },
-            text = {
-                OutlinedTextField(value = newPin, onValueChange = { newPin = it }, label = { Text("New 4-digit PIN") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (newPin.length >= 4) {
-                            appLockPin = newPin
-                            viewModel.appLockPin = newPin
-                            showPinDialog = false
-                            snackbarMessage = "App PIN updated successfully!"
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
-                ) {
-                    Text("Save PIN")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPinDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
-
-    if (showRestoreDialog) {
-        AlertDialog(
-            onDismissRequest = { showRestoreDialog = false },
-            title = { Text("Restore Backup from JSON") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Paste your backup JSON text below:")
-                    OutlinedTextField(value = restoreJsonText, onValueChange = { restoreJsonText = it }, label = { Text("JSON Backup Data") }, modifier = Modifier.fillMaxWidth().height(150.dp))
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val success = viewModel.importBackupJson(restoreJsonText)
-                        showRestoreDialog = false
-                        ownerName = viewModel.ownerName
-                        ownerPhone = viewModel.ownerPhone
-                        tractorNumber = viewModel.tractorNumber
-                        upiId = viewModel.upiId
-                        defaultRate = viewModel.defaultRate.toString()
-                        snackbarMessage = if (success) "Backup restored successfully!" else "Restore failed: Invalid JSON"
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
-                ) {
-                    Text("Restore")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRestoreDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
-}
-
-@Composable
-fun GoogleLoginDialog(viewModel: TractorViewModel, onSuccess: (String) -> Unit, onDismiss: () -> Unit) {
-    var gmail by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Google Gmail Sign-In") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Select or enter your Google Gmail account to access your private cloud records across devices:")
-                OutlinedTextField(
-                    value = gmail,
-                    onValueChange = { gmail = it },
-                    label = { Text("Google Gmail (e.g. rahul@gmail.com)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (gmail.isNotBlank() && gmail.contains("@")) {
-                        viewModel.isLoggedIn = true
-                        viewModel.userPhoneOrEmail = gmail
-                        viewModel.syncFromCloud(gmail)
-                        onSuccess(gmail)
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA4335))
-            ) {
-                Text("Continue with Google")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
 }

@@ -1,132 +1,98 @@
 package com.example.data
 
-import android.content.Context
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.FieldValue
+import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.tasks.await
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 
-class FirestoreSyncManager(private val context: Context) {
-    private val auth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
-    private val db: FirebaseFirestore? by lazy {
-        try {
-            FirebaseFirestore.getInstance()
-        } catch (e: Exception) {
+/** Only call after real Firebase Authentication. No email-based database paths. */
+class FirestoreSyncManager {
+    private val db get() = FirebaseFirestore.getInstance()
+    private fun user(uid: String) = db.collection("users").document(uid)
+    private fun records(uid: String) = user(uid).collection("transactions")
+    private fun profile(uid: String) = user(uid).collection("settings").document("profile")
+    private fun validUser(uid: String) {
+        require(FirebaseAuth.getInstance().currentUser?.uid == uid) { "Sign in again" }
+    }
+
+    data class Snapshot(val entries: List<WorkEntryEntity>, val cached: Boolean, val pending: Boolean)
+    fun observeEntries(uid: String, accept: (Snapshot) -> Unit, error: (Exception) -> Unit): ListenerRegistration {
+        validUser(uid)
+        return records(uid).addSnapshotListener(MetadataChanges.INCLUDE) { value, failure ->
+            if (failure != null) error(failure)
+            else if (value != null) try {
+                val list = value.documents.map { it.toEntry() }.sortedWith(compareByDescending<WorkEntryEntity> { it.date }.thenByDescending { it.timestamp })
+                accept(Snapshot(list, value.metadata.isFromCache, value.metadata.hasPendingWrites()))
+            } catch (e: Exception) { error(e) }
+        }
+    }
+    fun observeProfile(uid: String, accept: (Map<String, Any>?, Boolean, Boolean) -> Unit, error: (Exception) -> Unit): ListenerRegistration {
+        validUser(uid)
+        return profile(uid).addSnapshotListener(MetadataChanges.INCLUDE) { value, failure ->
+            if (failure != null) error(failure)
+            else if (value != null) accept(value.data, value.metadata.isFromCache, value.metadata.hasPendingWrites())
+        }
+    }
+    fun upload(uid: String, e: WorkEntryEntity): Task<Void> { validUser(uid); return records(uid).document(e.id.toString()).set(e.toMap()) }
+    fun delete(uid: String, id: Long): Task<Void> { validUser(uid); return records(uid).document(id.toString()).delete() }
+    fun addPayment(uid: String, id: Long, amount: Double, mode: String): Task<Void> { validUser(uid); return records(uid).document(id.toString()).update(mapOf("paidAmount" to FieldValue.increment(amount), "paymentMode" to mode)) }
+    fun saveProfile(uid: String, data: Map<String, Any>): Task<Void> { validUser(uid); return profile(uid).set(data, SetOptions.merge()) }
+    suspend fun verifySync(uid: String) {
+        validUser(uid)
+        db.waitForPendingWrites().await()
+        records(uid).get(Source.SERVER).await()
+        profile(uid).get(Source.SERVER).await()
+    }
+    suspend fun importMissing(uid: String, entries: List<WorkEntryEntity>, legacyProfile: Map<String, Any>?) {
+        validUser(uid)
+        // Transactions avoid overwriting already uploaded IDs even when another phone is importing.
+        for (chunk in entries.chunked(100)) {
+            validUser(uid)
+            db.runTransaction { t ->
+                val pairs = chunk.map { e -> records(uid).document(e.id.toString()) to e }
+                val absent = pairs.map { (ref, e) -> Triple(ref, e, !t.get(ref).exists()) }
+                absent.filter { it.third }.forEach { t.set(it.first, it.second.toMap()) }
+                null
+            }.await()
+        }
+        if (legacyProfile != null) db.runTransaction { t ->
+            val ref = profile(uid)
+            if (!t.get(ref).exists()) t.set(ref, legacyProfile)
             null
-        }
+        }.await()
+        verifySync(uid)
     }
 
-    val currentUserId: String?
-        get() = auth.currentUser?.uid ?: auth.currentUser?.email
-
-    suspend fun uploadTransaction(userId: String, entry: WorkEntryEntity) {
-        try {
-            db?.let { firestore ->
-                val idStr = if (entry.id == 0L) System.currentTimeMillis().toString() else entry.id.toString()
-                firestore.collection("users")
-                    .document(userId)
-                    .collection("transactions")
-                    .document(idStr)
-                    .set(entry)
-                    .await()
-
-                // Also update farmer record under users/{userId}/farmers/{farmerId}
-                val farmerId = "${entry.farmerName.trim().lowercase()}_${entry.village.trim().lowercase()}"
-                val farmerData = mapOf(
-                    "farmerName" to entry.farmerName,
-                    "village" to entry.village,
-                    "mobileNumber" to entry.mobileNumber,
-                    "lastUpdated" to System.currentTimeMillis()
-                )
-                firestore.collection("users")
-                    .document(userId)
-                    .collection("farmers")
-                    .document(farmerId)
-                    .set(farmerData, com.google.firebase.firestore.SetOptions.merge())
-                    .await()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    suspend fun deleteTransaction(userId: String, entryId: Long) {
-        try {
-            db?.let { firestore ->
-                firestore.collection("users")
-                    .document(userId)
-                    .collection("transactions")
-                    .document(entryId.toString())
-                    .delete()
-                    .await()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    suspend fun fetchAllTransactions(userId: String): List<WorkEntryEntity> {
-        return try {
-            db?.let { firestore ->
-                val snapshot = firestore.collection("users")
-                    .document(userId)
-                    .collection("transactions")
-                    .get()
-                    .await()
-                snapshot.documents.mapNotNull { it.toObject(WorkEntryEntity::class.java) }
-            } ?: emptyList()
-        } catch (e: Exception) {
-            e.printStackTrace()
-            emptyList()
-        }
-    }
-
-    suspend fun saveSettingsToCloud(userId: String, ownerName: String, ownerPhone: String, tractorNumber: String, upiId: String, defaultRate: Double) {
-        try {
-            db?.let { firestore ->
-                val settingsData = mapOf(
-                    "ownerName" to ownerName,
-                    "ownerPhone" to ownerPhone,
-                    "tractorNumber" to tractorNumber,
-                    "upiId" to upiId,
-                    "defaultRate" to defaultRate,
-                    "updatedAt" to System.currentTimeMillis()
-                )
-                firestore.collection("users")
-                    .document(userId)
-                    .collection("settings")
-                    .document("profile")
-                    .set(settingsData, com.google.firebase.firestore.SetOptions.merge())
-                    .await()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    suspend fun fetchSettingsFromCloud(userId: String): Map<String, Any>? {
-        return try {
-            db?.let { firestore ->
-                val doc = firestore.collection("users")
-                    .document(userId)
-                    .collection("settings")
-                    .document("profile")
-                    .get()
-                    .await()
-                doc.data
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
-        }
-    }
-
-    suspend fun migrateLocalDataToCloud(userId: String, localEntries: List<WorkEntryEntity>) {
-        try {
-            for (entry in localEntries) {
-                uploadTransaction(userId, entry)
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+    private fun DocumentSnapshot.toEntry() = WorkEntryEntity(
+        id = id.toLongOrNull() ?: error("Invalid transaction ID"),
+        farmerName = getString("farmerName") ?: error("Missing farmer name"),
+        village = getString("village") ?: "",
+        mobileNumber = getString("mobileNumber") ?: "",
+        workType = getString("workType") ?: "",
+        date = getLong("date") ?: 0,
+        durationMinutes = (getLong("durationMinutes") ?: 0).toInt(),
+        ratePerHour = getDouble("ratePerHour") ?: 0.0,
+        totalBill = getDouble("totalBill") ?: 0.0,
+        paidAmount = getDouble("paidAmount") ?: 0.0,
+        paymentMode = getString("paymentMode") ?: "Cash",
+        notes = getString("notes") ?: "",
+        timestamp = getLong("timestamp") ?: 0
+    )
+    companion object {
+        fun WorkEntryEntity.toMap(): Map<String, Any> = mapOf(
+            "id" to id, "farmerName" to farmerName, "village" to village, "mobileNumber" to mobileNumber,
+            "workType" to workType, "date" to date, "durationMinutes" to durationMinutes,
+            "ratePerHour" to ratePerHour, "totalBill" to totalBill, "paidAmount" to paidAmount,
+            "paymentMode" to paymentMode, "notes" to notes, "timestamp" to timestamp
+        )
+        fun deterministicId(input: String): Long = (ByteBuffer.wrap(MessageDigest.getInstance("SHA-256").digest(input.toByteArray())).long and Long.MAX_VALUE).coerceAtLeast(1L)
     }
 }

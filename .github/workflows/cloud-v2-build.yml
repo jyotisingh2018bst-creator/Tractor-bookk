@@ -1,0 +1,30 @@
+name: Tractor Book Cloud v2 test APK
+on:
+  push:
+    branches: [cloud-v2-build]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Setup Android SDK
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Restore existing debug signing for update
+        run: base64 -d debug.keystore.base64 > debug.keystore
+      - name: Build debug APK
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TractorBook-Cloud-v2
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

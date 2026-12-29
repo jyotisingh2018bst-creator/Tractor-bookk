@@ -28,6 +28,9 @@ import java.util.*
 @Composable
 fun HomeScreen(viewModel: TractorViewModel) {
     val entries by viewModel.entries.collectAsState()
+    val profileVersion by viewModel.settingsVersion.collectAsState()
+    val welcomeName = remember(profileVersion) { viewModel.ownerName }
+    val welcomeTractor = remember(profileVersion) { viewModel.tractorNumber }
     val isTimerRunning by viewModel.isTimerRunning.collectAsState()
     val timerSeconds by viewModel.timerSeconds.collectAsState()
     val timerWorkType by viewModel.timerWorkType.collectAsState()
@@ -66,14 +69,14 @@ fun HomeScreen(viewModel: TractorViewModel) {
                 ) {
                     Column {
                         Text(
-                            text = "Namaste, ${viewModel.ownerName}!",
+                            text = "Namaste, $welcomeName!",
                             color = Color.White,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Tractor: ${viewModel.tractorNumber}",
+                            text = "Tractor: $welcomeTractor",
                             color = HarvestYellow,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium

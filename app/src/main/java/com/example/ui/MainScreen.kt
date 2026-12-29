@@ -1,6 +1,8 @@
 package com.example.ui
 
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -21,7 +23,8 @@ sealed class Screen(val route: String, val title: String, val icon: ImageVector)
 
 @Composable
 fun MainScreen(viewModel: TractorViewModel) {
-    val isAppLockEnabled = viewModel.isAppLockEnabled
+    val settingsVersion by viewModel.settingsVersion.collectAsState()
+    val isAppLockEnabled = remember(settingsVersion) { viewModel.isAppLockEnabled }
     val isUnlocked by viewModel.isUnlocked.collectAsState()
 
     if (isAppLockEnabled && !isUnlocked) {
@@ -37,7 +40,29 @@ fun MainScreen(viewModel: TractorViewModel) {
 
         var currentRoute by remember { mutableStateOf("home") }
 
+        val cloudStatus by viewModel.syncStatus.collectAsState()
+        val cloudMessage by viewModel.message.collectAsState()
+        val snackbar = remember { SnackbarHostState() }
+        LaunchedEffect(cloudMessage) {
+            if (cloudMessage.isNotBlank() && currentRoute != "settings") {
+                snackbar.showSnackbar(cloudMessage)
+                viewModel.clearMessage()
+            }
+        }
         Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                if (cloudStatus != "Synced" && currentRoute != "settings") {
+                    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Cloud, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(cloudStatus, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { currentRoute = "settings" }) { Text("Details") }
+                        }
+                    }
+                }
+            },
             bottomBar = {
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface,

@@ -1,326 +1,345 @@
 package com.example.viewmodel
 
+import android.app.Activity
 import android.app.Application
+import android.content.Context
+import androidx.credentials.CredentialManager
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.CloudConfig
 import com.example.data.FirestoreSyncManager
 import com.example.data.TractorRepository
 import com.example.data.WorkEntryEntity
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
+import com.google.android.gms.tasks.Task
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.firestore.ListenerRegistration
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.SecureRandom
+import java.text.DateFormat
+import java.util.Date
 
 class TractorViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = TractorRepository(application)
-    private val firestoreSync = FirestoreSyncManager(application)
-
-    val entries: StateFlow<List<WorkEntryEntity>> = repository.allEntries
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    var ownerName: String
-        get() = repository.ownerName
-        set(value) { repository.ownerName = value; _settingsVersion.value++ }
-
-    var ownerPhone: String
-        get() = repository.ownerPhone
-        set(value) { repository.ownerPhone = value; _settingsVersion.value++ }
-
-    var tractorNumber: String
-        get() = repository.tractorNumber
-        set(value) { repository.tractorNumber = value; _settingsVersion.value++ }
-
-    var upiId: String
-        get() = repository.upiId
-        set(value) { repository.upiId = value; _settingsVersion.value++ }
-
-    var defaultRate: Double
-        get() = repository.defaultRate
-        set(value) { repository.defaultRate = value; _settingsVersion.value++ }
-
-    var isLoggedIn: Boolean
-        get() = repository.isLoggedIn
-        set(value) {
-            repository.isLoggedIn = value
-            _settingsVersion.value++
-            if (value && userPhoneOrEmail.isNotBlank()) {
-                syncFromCloud(userPhoneOrEmail)
-            }
-        }
-
-    var userPhoneOrEmail: String
-        get() = repository.userPhoneOrEmail
-        set(value) {
-            repository.userPhoneOrEmail = value
-            _settingsVersion.value++
-            if (isLoggedIn && value.isNotBlank()) {
-                syncFromCloud(value)
-            }
-        }
-
-    var isAppLockEnabled: Boolean
-        get() = repository.isAppLockEnabled
-        set(value) { repository.isAppLockEnabled = value; _settingsVersion.value++ }
-
-    var appLockPin: String
-        get() = repository.appLockPin
-        set(value) { repository.appLockPin = value; _settingsVersion.value++ }
+    private val app = application
+    private val legacy = TractorRepository(app)
+    private val cloud = FirestoreSyncManager()
+    private var config: CloudConfig.Config? = null
+    private var auth: FirebaseAuth? = null
+    private var authListener: FirebaseAuth.AuthStateListener? = null
+    private var entriesListener: ListenerRegistration? = null
+    private var settingsListener: ListenerRegistration? = null
+    private val _configured = MutableStateFlow(false)
+    val configured = _configured.asStateFlow()
+    private val _user = MutableStateFlow<FirebaseUser?>(null)
+    val user = _user.asStateFlow()
+    private val _entries = MutableStateFlow<List<WorkEntryEntity>>(emptyList())
+    val entries = _entries.asStateFlow()
+    val legacyCount = legacy.allEntries.map { it.size }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    private val _message = MutableStateFlow("")
+    val message = _message.asStateFlow()
+    private val _busy = MutableStateFlow(false)
+    val busy = _busy.asStateFlow()
+    private val _status = MutableStateFlow("Waiting for login")
+    val syncStatus = _status.asStateFlow()
+    private val _lastSync = MutableStateFlow("")
+    val lastSync = _lastSync.asStateFlow()
+    private val _dataReady = MutableStateFlow(false)
+    val dataReady = _dataReady.asStateFlow()
+    private var recordsReady = false
+    private var profileReady = false
+    private var recordsCached = true
+    private var profileCached = true
+    private var recordsPending = false
+    private var profilePending = false
+    private var failed = false
 
     private val _settingsVersion = MutableStateFlow(0)
     val settingsVersion = _settingsVersion.asStateFlow()
+    private val prefs = app.getSharedPreferences("verified_cloud_local", Context.MODE_PRIVATE)
+    private var activeUid: String? = null
+    private var profile: Map<String, Any> = emptyMap()
+    private fun change(key: String, v: Any) { profile = profile + (key to v); _settingsVersion.value++ }
+    var ownerName: String
+        get() = profile["ownerName"] as? String ?: ""
+        set(v) = change("ownerName", v)
+    var ownerPhone: String
+        get() = profile["ownerPhone"] as? String ?: ""
+        set(v) = change("ownerPhone", v)
+    var tractorNumber: String
+        get() = profile["tractorNumber"] as? String ?: ""
+        set(v) = change("tractorNumber", v)
+    var upiId: String
+        get() = profile["upiId"] as? String ?: ""
+        set(v) = change("upiId", v)
+    var defaultRate: Double
+        get() = (profile["defaultRate"] as? Number)?.toDouble() ?: 1000.0
+        set(v) = change("defaultRate", v)
+    val isLoggedIn get() = _user.value != null
+    val userPhoneOrEmail get() = _user.value?.email.orEmpty()
+    val projectId get() = config?.options?.projectId.orEmpty()
 
+    private fun lockKey(s: String) = "${activeUid ?: "none"}:$s"
+    var isAppLockEnabled: Boolean
+        get() = prefs.getBoolean(lockKey("enabled"), false)
+        set(v) { prefs.edit().putBoolean(lockKey("enabled"), v).apply(); _settingsVersion.value++ }
+    var appLockPin: String
+        get() = prefs.getString(lockKey("pin"), "1234") ?: "1234"
+        set(v) { prefs.edit().putString(lockKey("pin"), v).apply(); _settingsVersion.value++ }
     private val _isUnlocked = MutableStateFlow(false)
-    val isUnlocked: StateFlow<Boolean> = _isUnlocked.asStateFlow()
+    val isUnlocked = _isUnlocked.asStateFlow()
+    fun unlockApp() { _isUnlocked.value = true }
 
-    init {
-        if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
-            syncFromCloud(userPhoneOrEmail)
-            loadCloudSettings(userPhoneOrEmail)
+
+    fun configure(raw: String) {
+        runCatching { startFirebase(CloudConfig.import(app, raw)) }
+            .onFailure { _message.value = it.message ?: "Invalid configuration" }
+    }
+    private fun startFirebase(c: CloudConfig.Config) {
+        CloudConfig.initialize(app, c)
+        config = c
+        _configured.value = true
+        _message.value = ""
+        val a = FirebaseAuth.getInstance()
+        auth = a
+        authListener?.let { a.removeAuthStateListener(it) }
+        authListener = FirebaseAuth.AuthStateListener { state ->
+            val u = state.currentUser
+            // Only Google's verified provider may enter the accounting interface.
+            if (u != null && u.providerData.none { it.providerId == "google.com" }) {
+                state.signOut()
+                switchAccount(null)
+            } else switchAccount(u)
+        }.also(a::addAuthStateListener)
+    }
+    fun signIn(activity: Activity) {
+        if (_busy.value) return
+        val client = config?.webClientId ?: return
+        viewModelScope.launch {
+            _busy.value = true; _message.value = ""
+            try {
+                val manager = CredentialManager.create(activity)
+                val request = GetCredentialRequest.Builder()
+                    .addCredentialOption(GetSignInWithGoogleOption.Builder(client).build()).build()
+                val result = manager.getCredential(activity, request).credential
+                require(result is CustomCredential && result.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) { "Select a Google account." }
+                val token = GoogleIdTokenCredential.createFrom(result.data).idToken
+                auth!!.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+            } catch (e: GetCredentialCancellationException) {
+                _message.value = "Google login cancelled."
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { _message.value = "Google Sign-In failed: ${e.localizedMessage ?: "Check Firebase and internet."}" }
+            finally { _busy.value = false }
         }
     }
+    private fun switchAccount(u: FirebaseUser?, force: Boolean = false) {
+        if (!force && u?.uid == activeUid && u != null) { _user.value = u; return }
+        entriesListener?.remove(); settingsListener?.remove()
+        entriesListener = null; settingsListener = null
+        activeUid = u?.uid
+        _user.value = u
+        _entries.value = emptyList(); profile = emptyMap(); _settingsVersion.value++
+        _lastSync.value = ""; recordsReady = false; profileReady = false; recordsCached = true; profileCached = true
+        recordsPending = false; profilePending = false; failed = false; _dataReady.value = false
+        _isUnlocked.value = false; resetTimer(); _timerRate.value = defaultRate
+        if (u == null) { _status.value = "Waiting for login"; return }
+        val uid = u.uid
+        _status.value = "Connecting to cloud…"
+        val err: (Exception) -> Unit = { e ->
+            if (activeUid == uid) { failed = true; _status.value = "Sync error"; _message.value = e.localizedMessage ?: "Cannot read cloud records" }
+        }
+        entriesListener = cloud.observeEntries(uid, { snapshot ->
+            if (activeUid == uid) {
+                _entries.value = snapshot.entries
+                recordsCached = snapshot.cached; recordsPending = snapshot.pending
+                recordsReady = !snapshot.cached || snapshot.entries.isNotEmpty() || prefs.getBoolean("$uid:restored",false)
+                refreshStatus()
+            }
+        }, err)
+        settingsListener = cloud.observeProfile(uid, { data, cached, pending ->
+            if (activeUid == uid) {
+                if(data != null) profile = data
+                profileCached = cached; profilePending = pending
+                profileReady = !cached || data != null || prefs.getBoolean("$uid:restored", false)
+                _settingsVersion.value++
+                if (!_isTimerRunning.value) _timerRate.value = defaultRate
+                refreshStatus()
+            }
+        }, err)
+    }
+    private fun refreshStatus() {
+        _dataReady.value = recordsReady && profileReady
+        _status.value = when {
+            failed -> "Sync error"
+            recordsPending || profilePending -> "Pending cloud sync"
+            recordsCached || profileCached -> "Offline / local cache"
+            else -> "Synced"
+        }
+        if (_status.value == "Synced" && _dataReady.value) {
+            activeUid?.let { prefs.edit().putBoolean("$it:restored",true).apply() }
+            _lastSync.value = DateFormat.getDateTimeInstance().format(Date())
+        }
+    }
+    fun clearMessage() { _message.value = "" }
+    fun reportMessage(s: String) { _message.value = s }
 
-    fun unlockApp() {
-        _isUnlocked.value = true
+    fun manualSyncCloud() {
+        val uid = activeUid ?: return
+        if (_busy.value) return
+        viewModelScope.launch {
+            _busy.value = true; _status.value = "Syncing…"
+            try {
+                withTimeout(12000) { cloud.verifySync(uid) }
+                if (failed || !_dataReady.value) switchAccount(_user.value, true) else { failed = false; refreshStatus() }; _message.value = "Cloud connection verified."
+            } catch (e: TimeoutCancellationException) {
+                _status.value = "Pending / offline"; _message.value = "Cloud has not confirmed sync yet. Keep this app installed."
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { failed = true; refreshStatus(); _message.value = e.localizedMessage ?: "Sync failed" }
+            finally { _busy.value = false }
+        }
+    }
+    fun logout(activity: Activity) {
+        val uid = activeUid ?: return
+        if (_busy.value) return
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                // Never discard local pending records on account switch.
+                withTimeout(10000) { cloud.verifySync(uid) }
+                runCatching { CredentialManager.create(activity).clearCredentialState(ClearCredentialStateRequest()) }
+                auth?.signOut()
+                switchAccount(null)
+            } catch (e: TimeoutCancellationException) { _message.value = "Connect to internet and sync before logging out. Your entries are still on this device." }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { _message.value = "Logout paused: ${e.localizedMessage}" }
+            finally { _busy.value = false }
+        }
+    }
+    private fun observeWrite(uid: String, task: Task<Void>) {
+        recordsPending = true; refreshStatus()
+        task.addOnSuccessListener { if (activeUid == uid) { failed = false; refreshStatus() } }
+            .addOnFailureListener { if (activeUid == uid) { failed = true; refreshStatus(); _message.value = "Cloud write rejected: ${it.localizedMessage}" } }
+    }
+    private fun profileData(): Map<String, Any> = mapOf("ownerName" to ownerName,"ownerPhone" to ownerPhone,"tractorNumber" to tractorNumber,"upiId" to upiId,"defaultRate" to defaultRate)
+    fun saveCloudSettings() {
+        val uid = activeUid ?: return
+        val task = cloud.saveProfile(uid, profileData())
+        profilePending = true; refreshStatus()
+        task.addOnFailureListener { if (activeUid == uid) { failed = true; refreshStatus(); _message.value = "Profile not saved: ${it.localizedMessage}" } }
     }
 
     private val _isTimerRunning = MutableStateFlow(false)
-    val isTimerRunning: StateFlow<Boolean> = _isTimerRunning.asStateFlow()
-
+    val isTimerRunning = _isTimerRunning.asStateFlow()
     private val _timerSeconds = MutableStateFlow(0L)
-    val timerSeconds: StateFlow<Long> = _timerSeconds.asStateFlow()
-
+    val timerSeconds = _timerSeconds.asStateFlow()
     private val _timerWorkType = MutableStateFlow("Rotavator")
-    val timerWorkType: StateFlow<String> = _timerWorkType.asStateFlow()
-
-    private val _timerRate = MutableStateFlow(repository.defaultRate)
-    val timerRate: StateFlow<Double> = _timerRate.asStateFlow()
-
+    val timerWorkType = _timerWorkType.asStateFlow()
+    private val _timerRate = MutableStateFlow(1000.0)
+    val timerRate = _timerRate.asStateFlow()
     private var timerJob: Job? = null
-
-    fun setTimerWorkType(workType: String) {
-        _timerWorkType.value = workType
-    }
-
-    fun setTimerRate(rate: Double) {
-        _timerRate.value = rate
-    }
-
+    fun setTimerWorkType(workType: String) { _timerWorkType.value = workType }
+    fun setTimerRate(rate: Double) { if (rate.isFinite() && rate >= 0) _timerRate.value = rate }
     fun startTimer() {
         if (_isTimerRunning.value) return
         _isTimerRunning.value = true
-        timerJob = viewModelScope.launch(Dispatchers.Default) {
-            while (_isTimerRunning.value) {
-                delay(1000L)
-                _timerSeconds.value++
-            }
+        val start = android.os.SystemClock.elapsedRealtime()
+        val initial = _timerSeconds.value
+        timerJob = viewModelScope.launch {
+            while (_isTimerRunning.value) { _timerSeconds.value = initial + (android.os.SystemClock.elapsedRealtime()-start)/1000; delay(250) }
         }
     }
-
-    fun pauseTimer() {
-        _isTimerRunning.value = false
-        timerJob?.cancel()
+    fun pauseTimer() { _isTimerRunning.value = false; timerJob?.cancel() }
+    fun resetTimer() { pauseTimer(); _timerSeconds.value = 0 }
+    private fun newId(): Long = (SecureRandom().nextLong() and Long.MAX_VALUE).coerceAtLeast(1)
+    fun addEntry(farmerName: String,village: String,mobileNumber: String,workType: String,date: Long,durationMinutes: Int,ratePerHour: Double,paidAmount: Double,paymentMode: String,notes: String) {
+        val uid = activeUid ?: return
+        if (farmerName.isBlank() || durationMinutes < 0 || !ratePerHour.isFinite() || ratePerHour < 0 || !paidAmount.isFinite() || paidAmount < 0) { _message.value = "Invalid work record."; return }
+        val bill = kotlin.math.round(durationMinutes / 60.0 * ratePerHour * 100.0) / 100.0
+        val e = WorkEntryEntity(newId(),farmerName.trim(),village.trim(),mobileNumber.trim(),workType,date,durationMinutes,ratePerHour,bill,paidAmount,paymentMode,notes)
+        observeWrite(uid, cloud.upload(uid,e))
     }
-
-    fun resetTimer() {
-        _isTimerRunning.value = false
-        timerJob?.cancel()
-        _timerSeconds.value = 0L
-    }
-
-    fun syncFromCloud(userKey: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val cloudEntries = firestoreSync.fetchAllTransactions(userKey)
-            if (cloudEntries.isNotEmpty()) {
-                for (entry in cloudEntries) {
-                    repository.insert(entry)
-                }
-            }
-        }
-    }
-
-    fun manualSyncCloud() {
-        if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
-            syncFromCloud(userPhoneOrEmail)
-            viewModelScope.launch(Dispatchers.IO) {
-                for (entry in entries.value) {
-                    firestoreSync.uploadTransaction(userPhoneOrEmail, entry)
-                }
-            }
-        }
-    }
-
-    fun saveCloudSettings() {
-        if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
-            viewModelScope.launch(Dispatchers.IO) {
-                firestoreSync.saveSettingsToCloud(
-                    userId = userPhoneOrEmail,
-                    ownerName = ownerName,
-                    ownerPhone = ownerPhone,
-                    tractorNumber = tractorNumber,
-                    upiId = upiId,
-                    defaultRate = defaultRate
-                )
-            }
-        }
-    }
-
-    private fun loadCloudSettings(userKey: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val settings = firestoreSync.fetchSettingsFromCloud(userKey)
-            if (settings != null) {
-                if (settings.containsKey("ownerName")) ownerName = settings["ownerName"] as? String ?: ownerName
-                if (settings.containsKey("ownerPhone")) ownerPhone = settings["ownerPhone"] as? String ?: ownerPhone
-                if (settings.containsKey("tractorNumber")) tractorNumber = settings["tractorNumber"] as? String ?: tractorNumber
-                if (settings.containsKey("upiId")) upiId = settings["upiId"] as? String ?: upiId
-                if (settings.containsKey("defaultRate")) defaultRate = (settings["defaultRate"] as? Number)?.toDouble() ?: defaultRate
-            }
-        }
-    }
-
-    fun addEntry(
-        farmerName: String,
-        village: String,
-        mobileNumber: String,
-        workType: String,
-        date: Long,
-        durationMinutes: Int,
-        ratePerHour: Double,
-        paidAmount: Double,
-        paymentMode: String,
-        notes: String
-    ) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val totalBill = (durationMinutes / 60.0) * ratePerHour
-            val roundedBill = kotlin.math.round(totalBill * 100.0) / 100.0
-            val entry = WorkEntryEntity(
-                farmerName = farmerName.trim(),
-                village = village.trim(),
-                mobileNumber = mobileNumber.trim(),
-                workType = workType,
-                date = date,
-                durationMinutes = durationMinutes,
-                ratePerHour = ratePerHour,
-                totalBill = roundedBill,
-                paidAmount = paidAmount,
-                paymentMode = paymentMode,
-                notes = notes
-            )
-            val id = repository.insert(entry)
-            if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
-                val savedEntry = entry.copy(id = id)
-                firestoreSync.uploadTransaction(userPhoneOrEmail, savedEntry)
-            }
-        }
-    }
-
     fun updateEntry(entry: WorkEntryEntity) {
-        viewModelScope.launch(Dispatchers.IO) {
-            repository.update(entry)
-            if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
-                firestoreSync.uploadTransaction(userPhoneOrEmail, entry)
-            }
-        }
+        val uid = activeUid ?: return
+        if (entry.farmerName.isBlank() || entry.durationMinutes<0 || !entry.totalBill.isFinite() || entry.totalBill<0 || !entry.paidAmount.isFinite() || entry.paidAmount<0) { _message.value = "Invalid record."; return }
+        observeWrite(uid,cloud.upload(uid,entry))
     }
-
     fun deleteEntry(entry: WorkEntryEntity) {
-        viewModelScope.launch(Dispatchers.IO) {
-            repository.delete(entry)
-            if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
-                firestoreSync.deleteTransaction(userPhoneOrEmail, entry.id)
-            }
-        }
+        val uid = activeUid ?: return
+        observeWrite(uid,cloud.delete(uid,entry.id))
     }
-
     fun recordPayment(entry: WorkEntryEntity, additionalPaid: Double, mode: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val newPaid = entry.paidAmount + additionalPaid
-            val updated = entry.copy(
-                paidAmount = newPaid,
-                paymentMode = if (newPaid >= entry.totalBill) mode else entry.paymentMode
-            )
-            repository.update(updated)
-            if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
-                firestoreSync.uploadTransaction(userPhoneOrEmail, updated)
-            }
-        }
+        val uid = activeUid ?: return
+        if (!additionalPaid.isFinite() || additionalPaid <= 0) { _message.value = "Invalid payment amount."; return }
+        observeWrite(uid, cloud.addPayment(uid,entry.id,additionalPaid,mode))
     }
 
-    fun exportBackupJson(): String {
-        val jsonArray = JSONArray()
-        for (e in entries.value) {
-            val obj = JSONObject().apply {
-                put("id", e.id)
-                put("farmerName", e.farmerName)
-                put("village", e.village)
-                put("mobileNumber", e.mobileNumber)
-                put("workType", e.workType)
-                put("date", e.date)
-                put("durationMinutes", e.durationMinutes)
-                put("ratePerHour", e.ratePerHour)
-                put("totalBill", e.totalBill)
-                put("paidAmount", e.paidAmount)
-                put("paymentMode", e.paymentMode)
-                put("notes", e.notes)
-                put("timestamp", e.timestamp)
-            }
-            jsonArray.put(obj)
-        }
-        val root = JSONObject().apply {
-            put("ownerName", ownerName)
-            put("ownerPhone", ownerPhone)
-            put("tractorNumber", tractorNumber)
-            put("upiId", upiId)
-            put("defaultRate", defaultRate)
-            put("entries", jsonArray)
-        }
-        return root.toString(2)
+    private fun exportList(list: List<WorkEntryEntity>, p: Map<String, Any>, version: Int): String {
+        val arr = JSONArray()
+        list.forEach { e -> arr.put(JSONObject().apply {
+            put("id",e.id); put("farmerName",e.farmerName); put("village",e.village); put("mobileNumber",e.mobileNumber)
+            put("workType",e.workType); put("date",e.date); put("durationMinutes",e.durationMinutes); put("ratePerHour",e.ratePerHour)
+            put("totalBill",e.totalBill); put("paidAmount",e.paidAmount); put("paymentMode",e.paymentMode); put("notes",e.notes); put("timestamp",e.timestamp)
+        }) }
+        return JSONObject(p).put("format_version",version).put("entries",arr).toString(2)
     }
-
+    fun exportBackupJson(): String = exportList(entries.value, profileData(),2)
+    private fun legacyProfile() = mapOf("ownerName" to legacy.ownerName,"ownerPhone" to legacy.ownerPhone,"tractorNumber" to legacy.tractorNumber,"upiId" to legacy.upiId,"defaultRate" to legacy.defaultRate)
+    suspend fun exportLegacyBackupJson(): String = exportList(legacy.allEntries.first(),legacyProfile(),1)
+    private fun legacyId(e: WorkEntryEntity): Long = FirestoreSyncManager.deterministicId("legacy:${e.id}:${e.timestamp}:${e.date}:${e.farmerName}:${e.village}:${e.mobileNumber}:${e.workType}:${e.durationMinutes}:${e.ratePerHour}")
+    private fun valid(e: WorkEntryEntity) = e.farmerName.isNotBlank() && e.durationMinutes >= 0 && e.ratePerHour.isFinite() && e.ratePerHour >= 0 && e.totalBill.isFinite() && e.totalBill >= 0 && e.paidAmount.isFinite() && e.paidAmount >= 0
+    private fun importEntries(uid: String, list: List<WorkEntryEntity>, p: Map<String,Any>?) {
+        if (_busy.value) return
+        require(list.all(::valid)) { "Backup has invalid records; nothing imported." }
+        viewModelScope.launch {
+            _busy.value = true; _status.value = "Importing…"; _message.value = ""
+            try {
+                withTimeout(90000) { cloud.importMissing(uid,list,p) }
+                failed = false; refreshStatus(); _message.value = "${list.size} records verified in cloud (existing IDs kept). Original backup retained."
+            } catch (e: TimeoutCancellationException) { _message.value = "Import not fully confirmed. Re-import safely when online."; _status.value = "Import incomplete" }
+            catch (e: CancellationException) { throw e }
+            catch(e: Exception) { _message.value = "Import incomplete: ${e.localizedMessage}"; _status.value = "Import error" }
+            finally { _busy.value = false }
+        }
+    }
+    fun migrateLegacy() {
+        val uid = activeUid ?: return
+        viewModelScope.launch {
+            val old = legacy.allEntries.first()
+            if (old.isEmpty()) { _message.value = "No legacy work entries found."; return@launch }
+            try { importEntries(uid,old.map { it.copy(id=legacyId(it)) },legacyProfile()) }
+            catch(e: Exception) { _message.value=e.localizedMessage ?: "Invalid old data" }
+        }
+    }
     fun importBackupJson(jsonStr: String): Boolean {
+        val uid = activeUid ?: return false
         return try {
-            val root = JSONObject(jsonStr)
-            if (root.has("ownerName")) ownerName = root.getString("ownerName")
-            if (root.has("ownerPhone")) ownerPhone = root.getString("ownerPhone")
-            if (root.has("tractorNumber")) tractorNumber = root.getString("tractorNumber")
-            if (root.has("upiId")) upiId = root.getString("upiId")
-            if (root.has("defaultRate")) defaultRate = root.getDouble("defaultRate")
-
-            val arr = root.getJSONArray("entries")
-            viewModelScope.launch(Dispatchers.IO) {
-                repository.deleteAll()
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val entry = WorkEntryEntity(
-                        farmerName = obj.optString("farmerName"),
-                        village = obj.optString("village"),
-                        mobileNumber = obj.optString("mobileNumber"),
-                        workType = obj.optString("workType"),
-                        date = obj.optLong("date", System.currentTimeMillis()),
-                        durationMinutes = obj.optInt("durationMinutes"),
-                        ratePerHour = obj.optDouble("ratePerHour"),
-                        totalBill = obj.optDouble("totalBill"),
-                        paidAmount = obj.optDouble("paidAmount"),
-                        paymentMode = obj.optString("paymentMode", "Cash"),
-                        notes = obj.optString("notes", ""),
-                        timestamp = obj.optLong("timestamp", System.currentTimeMillis())
-                    )
-                    repository.insert(entry)
-                    if (isLoggedIn && userPhoneOrEmail.isNotBlank()) {
-                        firestoreSync.uploadTransaction(userPhoneOrEmail, entry)
-                    }
-                }
+            val root = JSONObject(jsonStr); val arr = root.getJSONArray("entries")
+            val version=root.optInt("format_version",1)
+            val list=(0 until arr.length()).map { i ->
+                val o=arr.getJSONObject(i)
+                val e=WorkEntryEntity(o.optLong("id",0),o.getString("farmerName"),o.optString("village"),o.optString("mobileNumber"),
+                    o.getString("workType"),o.getLong("date"),o.getInt("durationMinutes"),o.getDouble("ratePerHour"),
+                    o.getDouble("totalBill"),o.getDouble("paidAmount"),o.optString("paymentMode","Cash"),o.optString("notes"),o.optLong("timestamp",o.getLong("date")))
+                require(valid(e)); if (version>=2 && e.id > 0) e else e.copy(id=legacyId(e))
             }
+            importEntries(uid,list,mapOf("ownerName" to root.optString("ownerName"),"ownerPhone" to root.optString("ownerPhone"),"tractorNumber" to root.optString("tractorNumber"),"upiId" to root.optString("upiId"),"defaultRate" to root.optDouble("defaultRate",1000.0)))
             true
-        } catch (e: Exception) {
-            e.printStackTrace()
-            false
-        }
+        } catch(e:Exception){ _message.value = "Invalid backup: ${e.localizedMessage}"; false }
     }
+    init {
+        runCatching { CloudConfig.read(app) }.onSuccess { c -> c?.let { startFirebase(it) } }
+            .onFailure { _message.value = it.message ?: "Invalid Firebase configuration" }
+    }
+
+    override fun onCleared() { entriesListener?.remove(); settingsListener?.remove(); authListener?.let { auth?.removeAuthStateListener(it) }; super.onCleared() }
 }

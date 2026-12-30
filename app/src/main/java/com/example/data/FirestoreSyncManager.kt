@@ -69,6 +69,22 @@ class FirestoreSyncManager {
     fun deleteDiesel(uid: String, id: Long): Task<Void> { validUser(uid); return diesel(uid).document(id.toString()).delete() }
     fun delete(uid: String, id: Long): Task<Void> { validUser(uid); return records(uid).document(id.toString()).delete() }
     fun addPayment(uid: String, id: Long, event: PaymentEvent): Task<Void> { validUser(uid); return records(uid).document(id.toString()).update(mapOf("paidAmount" to FieldValue.increment(event.amount), "paymentMode" to event.mode, "payments" to FieldValue.arrayUnion(event.toMap()))) }
+    /** Atomically apply a single receipt to every affected work record. Firestore
+     * queues an offline batch as one write; no half-saved payment is possible. */
+    fun addFarmerPayment(uid: String, allocations: List<FarmerPayments.Allocation>, receiptId: String, mode: String, date: Long): Task<Void> {
+        validUser(uid)
+        require(allocations.isNotEmpty() && allocations.size <= FarmerPayments.MAX_ALLOCATIONS)
+        val batch = db.batch()
+        for (a in allocations) {
+            val event = PaymentEvent.create(a.paise / 100.0,mode,date,receiptId)
+            batch.update(records(uid).document(a.entryId.toString()),mapOf(
+                "paidAmount" to FieldValue.increment(event.amount),
+                "paymentMode" to event.mode,
+                "payments" to FieldValue.arrayUnion(event.toMap())
+            ))
+        }
+        return batch.commit()
+    }
     fun saveProfile(uid: String, data: Map<String, Any>): Task<Void> { validUser(uid); return profile(uid).set(data, SetOptions.merge()) }
     suspend fun verifySync(uid: String) {
         validUser(uid)

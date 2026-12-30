@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import com.example.data.DieselExpense
+import com.example.data.FarmerPayments
 import com.example.data.WorkRates
 import com.example.viewmodel.TractorViewModel
 import java.util.Calendar
@@ -46,11 +47,11 @@ fun PaymentHistoryScreen(viewModel: TractorViewModel, entryId: Long?, onBack: ()
     val entries by viewModel.entries.collectAsState()
     val histories by viewModel.histories.collectAsState()
     val selected = entries.filter { entryId == null || it.id == entryId }
-    val payments = selected.flatMap { e -> histories[e.id].orEmpty().map { e to it } }.sortedByDescending { it.second.date }
+    val payments = FarmerPayments.receipts(selected,histories)
     var filter by remember { mutableStateOf("All") }
     val total = selected.sumOf { it.paidAmount }
-    val cash = payments.filter { it.second.mode == "Cash" }.sumOf { it.second.amount }
-    val online = payments.filter { it.second.mode == "UPI" }.sumOf { it.second.amount }
+    val cash = payments.filter { it.mode == "Cash" }.sumOf { it.amount }
+    val online = payments.filter { it.mode == "UPI" }.sumOf { it.amount }
     val old = total - cash - online
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item {
@@ -70,17 +71,8 @@ fun PaymentHistoryScreen(viewModel: TractorViewModel, entryId: Long?, onBack: ()
                 listOf("All","Cash","UPI").forEach { mode -> FilterChip(selected=filter==mode,onClick={filter=mode},label={Text(if(mode=="UPI") "Online" else mode)}) }
             }
         }
-        items(payments.filter { filter=="All" || it.second.mode==filter },key={it.second.id}) { (e,p) ->
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(e.farmerName, fontWeight=FontWeight.Bold)
-                        Text("${ledgerDate(p.date)} • ${if(p.mode=="UPI") "Online / UPI" else "Cash"}",style=MaterialTheme.typography.bodySmall)
-                        Text(e.workType,style=MaterialTheme.typography.bodySmall)
-                    }
-                    Text(money(p.amount),fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
-                }
-            }
+        items(payments.filter { filter=="All" || it.mode==filter },key={it.key}) { receipt ->
+            FarmerReceiptCard(receipt,showFarmer=true)
         }
         if (filter == "All") items(selected.filter { kotlin.math.abs(it.paidAmount-histories[it.id].orEmpty().sumOf { p->p.amount }) > 0.005 }) { e ->
             Card(Modifier.fillMaxWidth()) {
@@ -90,7 +82,7 @@ fun PaymentHistoryScreen(viewModel: TractorViewModel, entryId: Long?, onBack: ()
                 }
             }
         }
-        if (payments.none { filter=="All" || it.second.mode==filter } && (filter!="All" || kotlin.math.abs(old)<0.005)) item { Text("कोई भुगतान नहीं मिला।") }
+        if (payments.none { filter=="All" || it.mode==filter } && (filter!="All" || kotlin.math.abs(old)<0.005)) item { Text("कोई भुगतान नहीं मिला।") }
     }
 }
 

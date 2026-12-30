@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.FarmerDirectory
+import com.example.data.FarmerPayments
 import com.example.data.WorkEntryEntity
 import com.example.data.quantityLabel
 import com.example.data.rateUnit
@@ -286,7 +287,16 @@ fun FarmerKhataDetailScreen(
     val context = LocalContext.current
     val contact = FarmerDirectory.contactFor(summary.entries)
     var showAddHisab by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = !showAddHisab, onBack = onBack)
+    var showPayment by rememberSaveable { mutableStateOf(false) }
+    val histories by viewModel.histories.collectAsState()
+    val pendingIds by viewModel.pendingIds.collectAsState()
+    val pendingPayments by viewModel.farmerPaymentPending.collectAsState()
+    val waitingPayment=(summary.farmerName to summary.village) in pendingPayments
+    val pendingHisab=summary.entries.any { it.id in pendingIds }
+    val due=FarmerPayments.due(summary.entries) ?: 0L
+    val receipts=remember(summary.entries,histories){FarmerPayments.receipts(summary.entries,histories)}
+    val oldPaid=summary.totalPaid-receipts.sumOf { it.amount }
+    BackHandler(enabled = !showAddHisab && !showPayment, onBack = onBack)
     val hours = summary.totalMinutes / 60
     val mins = summary.totalMinutes % 60
     val workBreakdown = summary.entries.groupBy { it.workType }
@@ -408,6 +418,37 @@ fun FarmerKhataDetailScreen(
             }
 
             item {
+                Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    Button(
+                        onClick = { showPayment=true },
+                        enabled = due>0 && !pendingHisab && !waitingPayment,
+                        modifier = Modifier.fillMaxWidth().heightIn(min=50.dp)
+                    ) {
+                        Icon(Icons.Default.Payments,null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("पैसा जमा करें",fontWeight=FontWeight.Bold)
+                    }
+                    if(pendingHisab) Text("नया हिसाब sync होने के बाद भुगतान जोड़ें।",style=MaterialTheme.typography.bodySmall)
+                    else if(waitingPayment) Text("भुगतान दर्ज हो रहा है…",style=MaterialTheme.typography.bodySmall)
+                    else if(due==0L) Text("इस किसान का कोई बकाया नहीं है।",style=MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            item {
+                Text("Payment History • मिला हुआ पैसा",fontWeight=FontWeight.Bold,fontSize=16.sp)
+            }
+            items(receipts,key={ "receipt:" + it.key }) { receipt -> FarmerReceiptCard(receipt) }
+            if(kotlin.math.abs(oldPaid)>0.005) item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(FarmerPayments.money(oldPaid) + " • पुराना भुगतान",fontWeight=FontWeight.Bold)
+                        Text("तारीख और माध्यम उपलब्ध नहीं",style=MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            if(receipts.isEmpty() && kotlin.math.abs(oldPaid)<=0.005) item { Text("अभी कोई भुगतान दर्ज नहीं है।",style=MaterialTheme.typography.bodySmall) }
+
+            item {
                 Text("Work-wise Breakdown", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
 
@@ -467,6 +508,7 @@ fun FarmerKhataDetailScreen(
             }
         }
     }
+    if (showPayment) FarmerPaymentDialog(summary,viewModel,onDismiss={showPayment=false})
     if (showAddHisab && contact != null) {
         AddEditWorkDialog(
             viewModel = viewModel,

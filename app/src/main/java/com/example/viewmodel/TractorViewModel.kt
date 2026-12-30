@@ -16,6 +16,7 @@ import com.example.data.TractorRepository
 import com.example.data.WorkEntryEntity
 import com.example.data.WorkRates
 import com.example.data.PaymentEvent
+import com.example.data.FarmerPayments
 import com.example.data.DieselExpense
 import com.example.data.PendingHisabStore
 import com.example.data.FieldEvidence
@@ -34,6 +35,7 @@ import org.json.JSONObject
 import java.security.SecureRandom
 import java.text.DateFormat
 import java.util.Date
+import java.util.UUID
 
 class TractorViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application
@@ -47,6 +49,9 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     private var pendingError = false
     private val _pendingIds = MutableStateFlow<Set<Long>>(emptySet())
     val pendingIds = _pendingIds.asStateFlow()
+    private val receiptWait = mutableMapOf<Pair<String,String>,String>()
+    private val _farmerPaymentPending = MutableStateFlow<Set<Pair<String,String>>>(emptySet())
+    val farmerPaymentPending = _farmerPaymentPending.asStateFlow()
     private var config: CloudConfig.Config? = null
     private var auth: FirebaseAuth? = null
     private var authListener: FirebaseAuth.AuthStateListener? = null
@@ -210,6 +215,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         if (!force && u?.uid == activeUid && u != null) { _user.value = u; return }
         pendingSyncJob?.cancel(); pendingSyncJob = null; pendingError = false
         pendingDrafts = emptyList(); serverEntries = emptyList(); serverHistories = emptyMap(); _pendingIds.value = emptySet()
+        receiptWait.clear(); _farmerPaymentPending.value = emptySet()
         entriesListener?.remove(); settingsListener?.remove(); dieselListener?.remove()
         entriesListener = null; settingsListener = null; dieselListener = null
         _histories.value = emptyMap(); _dieselExpenses.value = emptyList(); dieselCached = true; dieselPending = false
@@ -258,6 +264,11 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         _entries.value = (serverEntries + unsynced.map { it.entry }).sortedWith(compareByDescending<WorkEntryEntity> { it.date }.thenByDescending { it.timestamp })
         _histories.value = serverHistories + unsynced.associate { it.entry.id to it.payments }
         _pendingIds.value = pendingDrafts.map { it.entry.id }.toSet()
+        if (receiptWait.isNotEmpty()) {
+            val visibleReceipts = _histories.value.values.asSequence().flatten().mapNotNull { it.receiptId }.toSet()
+            receiptWait.entries.removeAll { it.value in visibleReceipts }
+            _farmerPaymentPending.value = receiptWait.keys.toSet()
+        }
     }
     private fun ensurePendingSync(uid: String) {
         if (pendingSyncJob?.isActive == true || activeUid != uid || pendingDrafts.isEmpty()) return
@@ -415,6 +426,33 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         if (entry.id in _pendingIds.value) { _message.value = "पहले इस हिसाब का Cloud sync पूरा होने दें।"; return }
         observeWrite(uid,cloud.delete(uid,entry.id))
     }
+    fun recordFarmerPayment(name: String, village: String, receivedPaise: Long, mode: String, date: Long): Boolean {
+        val uid=activeUid ?: run { reportMessage("Google login required."); return false }
+        val key=name.trim() to village.trim()
+        if (key in receiptWait) { reportMessage("पहला भुगतान दर्ज हो रहा है, थोड़ा रुकें।"); return false }
+        if (mode !in listOf("Cash","UPI") || date<=0) { reportMessage("सही तारीख और भुगतान माध्यम चुनें।"); return false }
+        val farmerEntries=_entries.value.filter { it.farmerName.trim()==key.first && it.village.trim()==key.second }
+        if(farmerEntries.isEmpty()) { reportMessage("किसान का हिसाब नहीं मिला।"); return false }
+        if(farmerEntries.any { it.id in _pendingIds.value }) { reportMessage("इस किसान के नए हिसाब का Cloud sync पूरा होने दें।"); return false }
+        val plan=FarmerPayments.allocate(farmerEntries,receivedPaise)
+            ?: run { reportMessage("रकम बकाया के अंदर रखें। बहुत अधिक हिसाब हों तो कम रकम में भुगतान दर्ज करें।"); return false }
+        val receiptId=UUID.randomUUID().toString()
+        receiptWait[key]=receiptId; _farmerPaymentPending.value=receiptWait.keys.toSet()
+        fun release() {
+            if(activeUid==uid && receiptWait[key]==receiptId) {
+                receiptWait.remove(key); _farmerPaymentPending.value=receiptWait.keys.toSet()
+            }
+        }
+        return try {
+            val task=cloud.addFarmerPayment(uid,plan,receiptId,mode,date)
+            observeWrite(uid,task)
+            reportMessage("भुगतान दर्ज हो रहा है। Cloud sync की स्थिति देखें।")
+            task.addOnSuccessListener { release(); if(activeUid==uid) reportMessage("भुगतान Cloud में सेव हो गया।") }
+                .addOnFailureListener { release() }
+            true
+        } catch(e: Exception) { release(); reportMessage("भुगतान दर्ज नहीं हुआ: ${e.localizedMessage}"); false }
+    }
+
     fun recordPayment(entry: WorkEntryEntity, additionalPaid: Double, mode: String, date: Long = System.currentTimeMillis()) {
         val uid = activeUid ?: return
         if (entry.id in _pendingIds.value) { _message.value = "पहले इस हिसाब का Cloud sync पूरा होने दें।"; return }

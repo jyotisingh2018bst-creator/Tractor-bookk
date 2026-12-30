@@ -21,22 +21,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.WorkEntryEntity
+import com.example.data.WorkRates
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.HarvestYellow
 import com.example.viewmodel.TractorViewModel
 import java.text.SimpleDateFormat
 import java.util.*
-
-val workTypeRates = mapOf(
-    "Rotavator" to 1200.0,
-    "Cultivator" to 900.0,
-    "Harrow" to 1000.0,
-    "Trolley" to 800.0,
-    "Plough" to 1100.0,
-    "Gehu Thresher" to 1600.0,
-    "Dhan Thresher" to 1800.0,
-    "Custom" to 1000.0
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -296,15 +288,16 @@ fun AddEditWorkDialog(
     var hoursStr by remember { mutableStateOf((initialMinutes / 60).toString()) }
     var minsStr by remember { mutableStateOf((initialMinutes % 60).toString()) }
 
-    val defaultRateForType = workTypeRates[workType] ?: viewModel.defaultRate
-    var rateStr by remember { mutableStateOf((existingEntry?.ratePerHour ?: defaultRateForType).toString()) }
+    val defaultRateForType = viewModel.rateForWorkType(workType)
+    var rateStr by remember { mutableStateOf(WorkRates.format(existingEntry?.ratePerHour ?: defaultRateForType)) }
 
     var paidStr by remember { mutableStateOf((existingEntry?.paidAmount ?: 0.0).toString()) }
     var paymentMode by remember { mutableStateOf(existingEntry?.paymentMode ?: "Cash") }
     var notes by remember { mutableStateOf(existingEntry?.notes ?: "") }
     var expandedWork by remember { mutableStateOf(false) }
 
-    val workTypes = listOf("Rotavator", "Cultivator", "Harrow", "Trolley", "Plough", "Gehu Thresher", "Dhan Thresher", "Custom")
+    val workTypes = WorkRates.types
+    val rateValid = rateStr.toDoubleOrNull()?.let(WorkRates::isValid) == true
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -324,15 +317,17 @@ fun AddEditWorkDialog(
 
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = { expandedWork = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Work Type: $workType (₹${workTypeRates[workType] ?: 1000}/hr)")
+                        Text("Work Type: $workType")
                     }
                     DropdownMenu(expanded = expandedWork, onDismissRequest = { expandedWork = false }) {
                         workTypes.forEach { wt ->
                             DropdownMenuItem(
-                                text = { Text("$wt (₹${workTypeRates[wt]})") },
+                                text = { Text("$wt · ₹${WorkRates.format(viewModel.rateForWorkType(wt))}/hr") },
                                 onClick = {
-                                    workType = wt
-                                    workTypeRates[wt]?.let { rateStr = it.toString() }
+                                    if (workType != wt) {
+                                        workType = wt
+                                        rateStr = WorkRates.format(viewModel.rateForWorkType(wt))
+                                    }
                                     expandedWork = false
                                 }
                             )
@@ -343,7 +338,7 @@ fun AddEditWorkDialog(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = hoursStr, onValueChange = { hoursStr = it }, label = { Text("Hours") }, singleLine = true, modifier = Modifier.weight(1f))
                     OutlinedTextField(value = minsStr, onValueChange = { minsStr = it }, label = { Text("Mins") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text("Rate (₹/hr)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text("Rate (₹/hr)") }, singleLine = true, isError = !rateValid, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -368,7 +363,7 @@ fun AddEditWorkDialog(
                         val h = hoursStr.toIntOrNull() ?: 0
                         val m = minsStr.toIntOrNull() ?: 0
                         val totalMins = (h * 60) + m
-                        val rate = rateStr.toDoubleOrNull() ?: (workTypeRates[workType] ?: viewModel.defaultRate)
+                        val rate = rateStr.toDoubleOrNull() ?: return@Button
                         val paid = paidStr.toDoubleOrNull() ?: 0.0
 
                         if (existingEntry == null) {
@@ -404,6 +399,7 @@ fun AddEditWorkDialog(
                         onDismiss()
                     }
                 },
+                enabled = farmerName.isNotBlank() && rateValid,
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
             ) {
                 Text(if (existingEntry == null) "Save Entry" else "Update Entry")

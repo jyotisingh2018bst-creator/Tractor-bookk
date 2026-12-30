@@ -19,6 +19,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.WorkEntryEntity
+import com.example.data.WorkRates
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.HarvestYellow
 import com.example.viewmodel.TractorViewModel
@@ -35,6 +38,11 @@ fun HomeScreen(viewModel: TractorViewModel) {
     val timerSeconds by viewModel.timerSeconds.collectAsState()
     val timerWorkType by viewModel.timerWorkType.collectAsState()
     val timerRate by viewModel.timerRate.collectAsState()
+    var rateInput by remember { mutableStateOf(WorkRates.format(timerRate)) }
+    LaunchedEffect(timerRate) {
+        if (rateInput.toDoubleOrNull() != timerRate) rateInput = WorkRates.format(timerRate)
+    }
+    val rateValid = rateInput.toDoubleOrNull()?.let(WorkRates::isValid) == true
 
     var showSaveDialog by remember { mutableStateOf(false) }
 
@@ -172,22 +180,25 @@ fun HomeScreen(viewModel: TractorViewModel) {
                     // Work Type Selector & Rate
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         var expandedWork by remember { mutableStateOf(false) }
-                        val workTypes = listOf("Rotavator", "Cultivator", "Harrow", "Trolley", "Plough", "Thresher", "Custom")
+                        val workTypes = WorkRates.types
 
                         Box(modifier = Modifier.weight(1.5f)) {
                             OutlinedButton(
                                 onClick = { expandedWork = true },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(timerWorkType, maxLines = 1)
+                                Text(timerWorkType, maxLines = 2, fontSize = 13.sp)
                                 Icon(Icons.Default.ArrowDropDown, contentDescription = null)
                             }
                             DropdownMenu(expanded = expandedWork, onDismissRequest = { expandedWork = false }) {
                                 workTypes.forEach { wt ->
                                     DropdownMenuItem(
-                                        text = { Text(wt) },
+                                        text = { Text("$wt · ₹${WorkRates.format(remember(profileVersion, wt) { viewModel.rateForWorkType(wt) })}/hr") },
                                         onClick = {
-                                            viewModel.setTimerWorkType(wt)
+                                            if (wt != timerWorkType) {
+                                                viewModel.setTimerWorkType(wt)
+                                                rateInput = WorkRates.format(viewModel.rateForWorkType(wt))
+                                            }
                                             expandedWork = false
                                         }
                                     )
@@ -196,8 +207,13 @@ fun HomeScreen(viewModel: TractorViewModel) {
                         }
 
                         OutlinedTextField(
-                            value = timerRate.toString(),
-                            onValueChange = { val d = it.toDoubleOrNull(); if (d != null) viewModel.setTimerRate(d) },
+                            value = rateInput,
+                            onValueChange = { input ->
+                                rateInput = input
+                                input.toDoubleOrNull()?.takeIf(WorkRates::isValid)?.let(viewModel::setTimerRate)
+                            },
+                            isError = !rateValid,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             label = { Text("Rate (₹/hr)") },
                             modifier = Modifier.weight(1f),
                             singleLine = true
@@ -238,6 +254,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
                         if (!isTimerRunning) {
                             Button(
                                 onClick = { viewModel.startTimer() },
+                                enabled = rateValid,
                                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
                                 modifier = Modifier.weight(1f).height(50.dp)
                             ) {
@@ -271,7 +288,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
 
                     Button(
                         onClick = { showSaveDialog = true },
-                        enabled = timerSeconds > 60,
+                        enabled = timerSeconds > 60 && rateValid,
                         colors = ButtonDefaults.buttonColors(containerColor = HarvestYellow, contentColor = Color.Black),
                         modifier = Modifier.fillMaxWidth().height(50.dp)
                     ) {

@@ -14,6 +14,7 @@ import com.example.data.CloudConfig
 import com.example.data.FirestoreSyncManager
 import com.example.data.TractorRepository
 import com.example.data.WorkEntryEntity
+import com.example.data.WorkRates
 import com.google.android.gms.tasks.Task
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -85,6 +86,22 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     var defaultRate: Double
         get() = (profile["defaultRate"] as? Number)?.toDouble() ?: 1000.0
         set(v) = change("defaultRate", v)
+    fun rateForWorkType(type: String): Double = WorkRates.rate(type, profile["workRates"] as? Map<*, *>, defaultRate)
+    fun workRateDefaults(): Map<String, Double> = WorkRates.defaults.keys.associateWith(::rateForWorkType)
+    fun saveWorkRates(rates: Map<String, Double>) {
+        val uid = activeUid ?: return
+        if (rates.keys != WorkRates.defaults.keys || rates.values.any { !WorkRates.isValid(it) }) {
+            _message.value = "Enter a valid rate for every work type."; return
+        }
+        change("workRates", rates.toMap())
+        if (!timerRateEdited && !_isTimerRunning.value && _timerSeconds.value == 0L) {
+            _timerRate.value = rateForWorkType(_timerWorkType.value)
+        }
+        val task = cloud.saveProfile(uid, mapOf("workRates" to rates.toMap()))
+        profilePending = true; refreshStatus()
+        task.addOnSuccessListener { if (activeUid == uid) _message.value = "Work rates saved to cloud." }
+            .addOnFailureListener { if (activeUid == uid) { failed = true; refreshStatus(); _message.value = "Work rates not saved: ${it.localizedMessage}" } }
+    }
     val isLoggedIn get() = _user.value != null
     val userPhoneOrEmail get() = _user.value?.email.orEmpty()
     val projectId get() = config?.options?.projectId.orEmpty()
@@ -151,7 +168,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         _entries.value = emptyList(); profile = emptyMap(); _settingsVersion.value++
         _lastSync.value = ""; recordsReady = false; profileReady = false; recordsCached = true; profileCached = true
         recordsPending = false; profilePending = false; failed = false; _dataReady.value = false
-        _isUnlocked.value = false; resetTimer(); _timerRate.value = defaultRate
+        _isUnlocked.value = false; resetTimer(); _timerWorkType.value = "Rotavator"; timerRateEdited = false; _timerRate.value = rateForWorkType(_timerWorkType.value)
         if (u == null) { _status.value = "Waiting for login"; return }
         val uid = u.uid
         _status.value = "Connecting to cloud…"
@@ -172,7 +189,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
                 profileCached = cached; profilePending = pending
                 profileReady = !cached || data != null || prefs.getBoolean("$uid:restored", false)
                 _settingsVersion.value++
-                if (!_isTimerRunning.value) _timerRate.value = defaultRate
+                if (!timerRateEdited && !_isTimerRunning.value && _timerSeconds.value == 0L) _timerRate.value = rateForWorkType(_timerWorkType.value)
                 refreshStatus()
             }
         }, err)
@@ -244,11 +261,19 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     val timerSeconds = _timerSeconds.asStateFlow()
     private val _timerWorkType = MutableStateFlow("Rotavator")
     val timerWorkType = _timerWorkType.asStateFlow()
-    private val _timerRate = MutableStateFlow(1000.0)
+    private val _timerRate = MutableStateFlow(WorkRates.defaults.getValue("Rotavator"))
     val timerRate = _timerRate.asStateFlow()
     private var timerJob: Job? = null
-    fun setTimerWorkType(workType: String) { _timerWorkType.value = workType }
-    fun setTimerRate(rate: Double) { if (rate.isFinite() && rate >= 0) _timerRate.value = rate }
+    private var timerRateEdited = false
+    fun setTimerWorkType(workType: String) {
+        if (workType == _timerWorkType.value) return
+        _timerWorkType.value = workType
+        timerRateEdited = false
+        _timerRate.value = rateForWorkType(workType)
+    }
+    fun setTimerRate(rate: Double) {
+        if (WorkRates.isValid(rate)) { timerRateEdited = true; _timerRate.value = rate }
+    }
     fun startTimer() {
         if (_isTimerRunning.value) return
         _isTimerRunning.value = true
@@ -292,7 +317,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         }) }
         return JSONObject(p).put("format_version",version).put("entries",arr).toString(2)
     }
-    fun exportBackupJson(): String = exportList(entries.value, profileData(),2)
+    fun exportBackupJson(): String = exportList(entries.value, profileData() + ("workRates" to workRateDefaults()),2)
     private fun legacyProfile() = mapOf("ownerName" to legacy.ownerName,"ownerPhone" to legacy.ownerPhone,"tractorNumber" to legacy.tractorNumber,"upiId" to legacy.upiId,"defaultRate" to legacy.defaultRate)
     suspend fun exportLegacyBackupJson(): String = exportList(legacy.allEntries.first(),legacyProfile(),1)
     private fun legacyId(e: WorkEntryEntity): Long = FirestoreSyncManager.deterministicId("legacy:${e.id}:${e.timestamp}:${e.date}:${e.farmerName}:${e.village}:${e.mobileNumber}:${e.workType}:${e.durationMinutes}:${e.ratePerHour}")
@@ -332,7 +357,15 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
                     o.getDouble("totalBill"),o.getDouble("paidAmount"),o.optString("paymentMode","Cash"),o.optString("notes"),o.optLong("timestamp",o.getLong("date")))
                 require(valid(e)); if (version>=2 && e.id > 0) e else e.copy(id=legacyId(e))
             }
-            importEntries(uid,list,mapOf("ownerName" to root.optString("ownerName"),"ownerPhone" to root.optString("ownerPhone"),"tractorNumber" to root.optString("tractorNumber"),"upiId" to root.optString("upiId"),"defaultRate" to root.optDouble("defaultRate",1000.0)))
+            val backupProfile = mutableMapOf<String, Any>("ownerName" to root.optString("ownerName"),"ownerPhone" to root.optString("ownerPhone"),"tractorNumber" to root.optString("tractorNumber"),"upiId" to root.optString("upiId"),"defaultRate" to root.optDouble("defaultRate",1000.0))
+            root.optJSONObject("workRates")?.let { saved ->
+                val rates = WorkRates.defaults.keys.mapNotNull { type ->
+                    val rate = saved.optDouble(type, Double.NaN)
+                    if (WorkRates.isValid(rate)) type to rate else null
+                }.toMap()
+                if (rates.isNotEmpty()) backupProfile["workRates"] = rates
+            }
+            importEntries(uid,list,backupProfile)
             true
         } catch(e:Exception){ _message.value = "Invalid backup: ${e.localizedMessage}"; false }
     }

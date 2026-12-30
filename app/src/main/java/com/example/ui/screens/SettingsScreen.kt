@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.viewmodel.TractorViewModel
+import com.example.data.WorkRates
 import kotlinx.coroutines.launch
 
 private fun Context.activity(): Activity? = when(this) { is Activity -> this; is ContextWrapper -> baseContext.activity(); else -> null }
@@ -44,6 +45,13 @@ fun SettingsScreen(viewModel: TractorViewModel) {
     var upiId by remember { mutableStateOf(viewModel.upiId) }
     var defaultRate by remember { mutableStateOf(viewModel.defaultRate.toString()) }
     var editing by remember { mutableStateOf(false) }
+    var ratesEditing by remember { mutableStateOf(false) }
+    var workRateInputs by remember {
+        mutableStateOf(viewModel.workRateDefaults().mapValues { WorkRates.format(it.value) })
+    }
+    LaunchedEffect(settingsVersion) {
+        if (!ratesEditing) workRateInputs = viewModel.workRateDefaults().mapValues { WorkRates.format(it.value) }
+    }
     LaunchedEffect(settingsVersion) { if (!editing) {
         ownerName = viewModel.ownerName; ownerPhone = viewModel.ownerPhone; tractorNumber = viewModel.tractorNumber
         upiId = viewModel.upiId; defaultRate = viewModel.defaultRate.toString()
@@ -123,7 +131,7 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                         OutlinedTextField(ownerPhone,{ownerPhone=it;editing=true},label={Text("Mobile number")},singleLine=true,modifier=Modifier.fillMaxWidth(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone))
                         OutlinedTextField(tractorNumber,{tractorNumber=it;editing=true},label={Text("Tractor number")},singleLine=true,modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(upiId,{upiId=it;editing=true},label={Text("UPI ID")},singleLine=true,modifier=Modifier.fillMaxWidth())
-                        OutlinedTextField(defaultRate,{defaultRate=it;editing=true},label={Text("Default hourly rate (₹)")},singleLine=true,modifier=Modifier.fillMaxWidth(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+                        OutlinedTextField(defaultRate,{defaultRate=it;editing=true},label={Text("Custom hourly rate (₹)")},singleLine=true,modifier=Modifier.fillMaxWidth(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
                         Button(onClick = {
                             val rate=defaultRate.toDoubleOrNull()
                             if(rate == null || !rate.isFinite() || rate<0) viewModel.reportMessage("Enter a valid rate")
@@ -132,6 +140,33 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                                 editing=false;viewModel.saveCloudSettings()
                             }
                         },enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text("Save profile") }
+                    }
+                }
+            }
+            item {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Text("Work type rates (₹/hr)",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                        Text("Set your usual rates. New Hisab and Live Work Timer will use these; you can still change the rate for each job.",style=MaterialTheme.typography.bodySmall)
+                        WorkRates.defaults.keys.forEach { type ->
+                            val input = workRateInputs[type].orEmpty()
+                            OutlinedTextField(
+                                value=input, onValueChange={ text -> ratesEditing=true; workRateInputs=workRateInputs + (type to text) },
+                                label={ Text(type) }, modifier=Modifier.fillMaxWidth(), singleLine=true,
+                                keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
+                                isError=input.toDoubleOrNull()?.let(WorkRates::isValid)!=true
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick={
+                                ratesEditing=true; workRateInputs=WorkRates.defaults.mapValues { WorkRates.format(it.value) }
+                            }, modifier=Modifier.weight(1f)) { Text("Reset rates") }
+                            Button(onClick={
+                                val rates=workRateInputs.mapValues { it.value.toDouble() }
+                                ratesEditing=false; viewModel.saveWorkRates(rates)
+                            }, enabled=!busy && workRateInputs.values.all { it.toDoubleOrNull()?.let(WorkRates::isValid)==true },
+                                modifier=Modifier.weight(1f)) { Text("Save rates") }
+                        }
                     }
                 }
             }

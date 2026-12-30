@@ -21,7 +21,9 @@ data class WorkEntryEntity(
     val notes: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     // Zero identifies legacy/hourly work; positive values are explicit trolley units.
-    @ColumnInfo(defaultValue = "0") val trolleyCount: Int = 0
+    @ColumnInfo(defaultValue = "0") val trolleyCount: Int = 0,
+    @ColumnInfo(defaultValue = "''") val fieldPhoto: String = "",
+    @ColumnInfo(defaultValue = "''") val fieldLocation: String = ""
 )
 
 

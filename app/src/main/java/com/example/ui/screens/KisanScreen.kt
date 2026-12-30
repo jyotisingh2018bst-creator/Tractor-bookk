@@ -436,6 +436,7 @@ fun FarmerKhataDetailScreen(
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text("${if(entry.isCountedTrolley) "Count" else "Time"}: ${entry.quantityLabel()} @ ₹${entry.ratePerHour}/${entry.rateUnit()}", fontSize = 12.sp)
+                        FieldEvidenceSummary(entry.fieldPhoto,entry.fieldLocation)
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Bill: ₹${entry.totalBill} | Paid: ₹${entry.paidAmount}", fontSize = 12.sp, fontWeight = FontWeight.Medium)

@@ -18,6 +18,7 @@ import com.example.data.WorkRates
 import com.example.data.PaymentEvent
 import com.example.data.DieselExpense
 import com.example.data.PendingHisabStore
+import com.example.data.FieldEvidence
 import com.google.android.gms.tasks.Task
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -386,12 +387,13 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     fun pauseTimer() { _isTimerRunning.value = false; timerJob?.cancel() }
     fun resetTimer() { pauseTimer(); _timerSeconds.value = 0; _timerTrolleyCount.value = 1 }
     private fun newId(): Long = (SecureRandom().nextLong() and Long.MAX_VALUE).coerceAtLeast(1)
-    fun addEntry(farmerName: String,village: String,mobileNumber: String,workType: String,date: Long,durationMinutes: Int,ratePerHour: Double,paidAmount: Double,paymentMode: String,notes: String,paymentDate: Long = date,trolleyCount: Int = 0): Boolean {
+    fun addEntry(farmerName: String,village: String,mobileNumber: String,workType: String,date: Long,durationMinutes: Int,ratePerHour: Double,paidAmount: Double,paymentMode: String,notes: String,paymentDate: Long = date,trolleyCount: Int = 0,fieldPhoto: String = "",fieldLocation: String = ""): Boolean {
         val uid = activeUid ?: run { _message.value = "Google login required."; return false }
         if (farmerName.isBlank() || durationMinutes < 0 || !ratePerHour.isFinite() || ratePerHour < 0 || !paidAmount.isFinite() || paidAmount < 0 || (if (WorkRates.isTrolley(workType)) !WorkRates.validCount(trolleyCount) else trolleyCount != 0 || durationMinutes <= 0)) { _message.value = "किसान का नाम, समय/ट्रॉली संख्या, रेट और भुगतान जांचें।"; return false }
+        if (!FieldEvidence.valid(fieldPhoto,fieldLocation)) { _message.value = "खेत की फोटो या लोकेशन सही नहीं है।"; return false }
         val bill = WorkRates.bill(durationMinutes,ratePerHour,trolleyCount)
         if (!bill.isFinite()) { _message.value = "Invalid bill amount."; return false }
-        val e = WorkEntryEntity(newId(),farmerName.trim(),village.trim(),mobileNumber.trim(),workType,date,if(trolleyCount>0) 0 else durationMinutes,ratePerHour,bill,paidAmount,paymentMode,notes,trolleyCount=trolleyCount)
+        val e = WorkEntryEntity(newId(),farmerName.trim(),village.trim(),mobileNumber.trim(),workType,date,if(trolleyCount>0) 0 else durationMinutes,ratePerHour,bill,paidAmount,paymentMode,notes,trolleyCount=trolleyCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation)
         val draft = PendingHisabStore.Draft(e,if (paidAmount > 0) listOf(PaymentEvent.create(paidAmount,paymentMode,paymentDate)) else emptyList())
         try {
             if (!pendingStore.put(uid,draft)) { _message.value = "फोन में हिसाब save नहीं हुआ। Storage जांचें।"; return false }
@@ -439,16 +441,17 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         list.forEach { e -> arr.put(JSONObject().apply {
             put("id",e.id); put("farmerName",e.farmerName); put("village",e.village); put("mobileNumber",e.mobileNumber)
             put("workType",e.workType); put("date",e.date); put("durationMinutes",e.durationMinutes); put("ratePerHour",e.ratePerHour); put("trolleyCount",e.trolleyCount)
+            if (version >= 5) { put("fieldPhoto",e.fieldPhoto); put("fieldLocation",e.fieldLocation) }
             if (version >= 3) put("payments",JSONArray(_histories.value[e.id].orEmpty().map { JSONObject(it.toMap()) }))
             put("totalBill",e.totalBill); put("paidAmount",e.paidAmount); put("paymentMode",e.paymentMode); put("notes",e.notes); put("timestamp",e.timestamp)
         }) }
         return JSONObject(p).put("format_version",version).put("entries",arr).apply { if (version>=3) put("dieselExpenses",JSONArray(_dieselExpenses.value.map { JSONObject(it.toMap()) })) }.toString(2)
     }
-    fun exportBackupJson(): String = exportList(entries.value, profileData() + ("workRates" to workRateDefaults()),4)
+    fun exportBackupJson(): String = exportList(entries.value, profileData() + ("workRates" to workRateDefaults()),5)
     private fun legacyProfile() = mapOf("ownerName" to legacy.ownerName,"ownerPhone" to legacy.ownerPhone,"tractorNumber" to legacy.tractorNumber,"upiId" to legacy.upiId,"defaultRate" to legacy.defaultRate)
     suspend fun exportLegacyBackupJson(): String = exportList(legacy.allEntries.first(),legacyProfile(),1)
     private fun legacyId(e: WorkEntryEntity): Long = FirestoreSyncManager.deterministicId("legacy:${e.id}:${e.timestamp}:${e.date}:${e.farmerName}:${e.village}:${e.mobileNumber}:${e.workType}:${e.durationMinutes}:${e.ratePerHour}")
-    private fun valid(e: WorkEntryEntity) = e.farmerName.isNotBlank() && e.durationMinutes >= 0 && e.ratePerHour.isFinite() && e.ratePerHour >= 0 && e.totalBill.isFinite() && e.totalBill >= 0 && e.paidAmount.isFinite() && e.paidAmount >= 0 && (e.trolleyCount == 0 || (WorkRates.isTrolley(e.workType) && WorkRates.validCount(e.trolleyCount) && e.durationMinutes==0))
+    private fun valid(e: WorkEntryEntity) = FieldEvidence.valid(e.fieldPhoto,e.fieldLocation) && e.farmerName.isNotBlank() && e.durationMinutes >= 0 && e.ratePerHour.isFinite() && e.ratePerHour >= 0 && e.totalBill.isFinite() && e.totalBill >= 0 && e.paidAmount.isFinite() && e.paidAmount >= 0 && (e.trolleyCount == 0 || (WorkRates.isTrolley(e.workType) && WorkRates.validCount(e.trolleyCount) && e.durationMinutes==0))
     private fun importEntries(uid: String, list: List<WorkEntryEntity>, p: Map<String,Any>?, history: Map<Long,List<PaymentEvent>> = emptyMap(), expenses: List<DieselExpense> = emptyList()) {
         if (_busy.value) return
         require(list.all(::valid)) { "Backup has invalid records; nothing imported." }
@@ -481,7 +484,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
                 val o=arr.getJSONObject(i)
                 val e=WorkEntryEntity(o.optLong("id",0),o.getString("farmerName"),o.optString("village"),o.optString("mobileNumber"),
                     o.getString("workType"),o.getLong("date"),o.getInt("durationMinutes"),o.getDouble("ratePerHour"),
-                    o.getDouble("totalBill"),o.getDouble("paidAmount"),o.optString("paymentMode","Cash"),o.optString("notes"),o.optLong("timestamp",o.getLong("date")),o.optInt("trolleyCount",0))
+                    o.getDouble("totalBill"),o.getDouble("paidAmount"),o.optString("paymentMode","Cash"),o.optString("notes"),o.optLong("timestamp",o.getLong("date")),o.optInt("trolleyCount",0),o.optString("fieldPhoto"),o.optString("fieldLocation"))
                 require(valid(e)); if (version>=2 && e.id > 0) e else e.copy(id=legacyId(e))
             }
             val backupProfile = mutableMapOf<String, Any>("ownerName" to root.optString("ownerName"),"ownerPhone" to root.optString("ownerPhone"),"tractorNumber" to root.optString("tractorNumber"),"upiId" to root.optString("upiId"),"defaultRate" to root.optDouble("defaultRate",1000.0))

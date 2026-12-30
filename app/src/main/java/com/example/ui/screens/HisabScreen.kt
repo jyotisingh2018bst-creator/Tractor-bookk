@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,15 +42,16 @@ fun HisabScreen(viewModel: TractorViewModel) {
     val entries by viewModel.entries.collectAsState()
     val pendingIds by viewModel.pendingIds.collectAsState()
     val histories by viewModel.histories.collectAsState()
-    var ledgerPage by remember { mutableStateOf("") }
-    var historyId by remember { mutableStateOf<Long?>(null) }
+    var ledgerPage by rememberSaveable { mutableStateOf("") }
+    var historyId by rememberSaveable { mutableStateOf<Long?>(null) }
     if (ledgerPage == "payment") { PaymentHistoryScreen(viewModel,historyId){ledgerPage=""}; return }
     if (ledgerPage == "diesel") { DieselScreen(viewModel){ledgerPage=""}; return }
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("All") }
-    var showAddDialog by remember { mutableStateOf(false) }
-    var editingEntry by remember { mutableStateOf<WorkEntryEntity?>(null) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val editingEntry = entries.firstOrNull { it.id == editingId }
     var paymentEntryTarget by remember { mutableStateOf<WorkEntryEntity?>(null) }
     var whatsappShareTarget by remember { mutableStateOf<WorkEntryEntity?>(null) }
 
@@ -118,7 +120,7 @@ fun HisabScreen(viewModel: TractorViewModel) {
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { editingEntry = null; showAddDialog = true },
+                onClick = { editingId = null; showAddDialog = true },
                 containerColor = ForestGreen,
                 contentColor = Color.White
             ) {
@@ -153,7 +155,7 @@ fun HisabScreen(viewModel: TractorViewModel) {
                         pending = entry.id in pendingIds,
                         onRecordPayment = { paymentEntryTarget = entry },
                         onHistory = { historyId=entry.id; ledgerPage="payment" },
-                        onEdit = { editingEntry = entry; showAddDialog = true },
+                        onEdit = { editingId = entry.id; showAddDialog = true },
                         onShareWhatsApp = { whatsappShareTarget = entry },
                         onDelete = { viewModel.deleteEntry(entry) }
                     )
@@ -162,12 +164,12 @@ fun HisabScreen(viewModel: TractorViewModel) {
         }
     }
 
-    if (showAddDialog) {
+    if (showAddDialog && (editingId == null || editingEntry != null)) {
         AddEditWorkDialog(
             viewModel = viewModel,
             existingEntry = editingEntry,
             onSaved = { searchQuery=""; selectedFilter="All" },
-            onDismiss = { showAddDialog = false; editingEntry = null }
+            onDismiss = { showAddDialog = false; editingId = null }
         )
     }
 
@@ -257,6 +259,7 @@ fun WorkEntryCard(
                 }
             }
 
+            FieldEvidenceSummary(entry.fieldPhoto, entry.fieldLocation)
             Spacer(modifier = Modifier.height(16.dp))
 
             Row(
@@ -302,28 +305,31 @@ fun AddEditWorkDialog(
     onSaved: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    var farmerName by remember { mutableStateOf(existingEntry?.farmerName ?: "") }
-    var village by remember { mutableStateOf(existingEntry?.village ?: "") }
-    var mobile by remember { mutableStateOf(existingEntry?.mobileNumber ?: "") }
-    var workType by remember { mutableStateOf(existingEntry?.workType ?: "Rotavator") }
-    var countBilling by remember { mutableStateOf(existingEntry?.isCountedTrolley == true) }
-    var countStr by remember { mutableStateOf((existingEntry?.trolleyCount?.takeIf { it > 0 } ?: 1).toString()) }
+    var farmerName by rememberSaveable { mutableStateOf(existingEntry?.farmerName ?: "") }
+    var village by rememberSaveable { mutableStateOf(existingEntry?.village ?: "") }
+    var mobile by rememberSaveable { mutableStateOf(existingEntry?.mobileNumber ?: "") }
+    var workType by rememberSaveable { mutableStateOf(existingEntry?.workType ?: "Rotavator") }
+    var countBilling by rememberSaveable { mutableStateOf(existingEntry?.isCountedTrolley == true) }
+    var countStr by rememberSaveable { mutableStateOf((existingEntry?.trolleyCount?.takeIf { it > 0 } ?: 1).toString()) }
 
-    var workDate by remember { mutableStateOf(existingEntry?.date ?: System.currentTimeMillis()) }
-    var paymentDate by remember { mutableStateOf(System.currentTimeMillis()) }
+    var workDate by rememberSaveable { mutableStateOf(existingEntry?.date ?: System.currentTimeMillis()) }
+    var paymentDate by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
     val initialMinutes = existingEntry?.durationMinutes ?: 60
-    var hoursStr by remember { mutableStateOf((initialMinutes / 60).toString()) }
-    var minsStr by remember { mutableStateOf((initialMinutes % 60).toString()) }
+    var hoursStr by rememberSaveable { mutableStateOf((initialMinutes / 60).toString()) }
+    var minsStr by rememberSaveable { mutableStateOf((initialMinutes % 60).toString()) }
 
     val defaultRateForType = viewModel.rateForWorkType(workType)
-    var rateStr by remember { mutableStateOf(WorkRates.format(existingEntry?.ratePerHour ?: defaultRateForType)) }
+    var rateStr by rememberSaveable { mutableStateOf(WorkRates.format(existingEntry?.ratePerHour ?: defaultRateForType)) }
 
-    var paidStr by remember { mutableStateOf((existingEntry?.paidAmount ?: 0.0).toString()) }
-    var paymentMode by remember { mutableStateOf(existingEntry?.paymentMode ?: "Cash") }
-    var notes by remember { mutableStateOf(existingEntry?.notes ?: "") }
-    var expandedWork by remember { mutableStateOf(false) }
+    var paidStr by rememberSaveable { mutableStateOf((existingEntry?.paidAmount ?: 0.0).toString()) }
+    var paymentMode by rememberSaveable { mutableStateOf(existingEntry?.paymentMode ?: "Cash") }
+    var notes by rememberSaveable { mutableStateOf(existingEntry?.notes ?: "") }
+    var expandedWork by rememberSaveable { mutableStateOf(false) }
 
-    var formError by remember { mutableStateOf("") }
+    var fieldPhoto by rememberSaveable { mutableStateOf(existingEntry?.fieldPhoto ?: "") }
+    var fieldLocation by rememberSaveable { mutableStateOf(existingEntry?.fieldLocation ?: "") }
+    var evidenceBusy by remember { mutableStateOf(false) }
+    var formError by rememberSaveable { mutableStateOf("") }
     val workTypes = WorkRates.types
     val rateValue = HisabInput.amount(rateStr)
     val paidValue = if(existingEntry != null) existingEntry.paidAmount else HisabInput.amount(paidStr,true)
@@ -409,6 +415,7 @@ fun AddEditWorkDialog(
                         }
                     }
                 } else Text("Paid: ₹${existingEntry.paidAmount}. Use Paisa Jama to record a new payment.")
+                FieldEvidenceEditor(fieldPhoto, fieldLocation, { fieldPhoto=it }, { fieldLocation=it }, { evidenceBusy=it })
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes / Remarks") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
@@ -424,14 +431,15 @@ fun AddEditWorkDialog(
                         val saved = if(existingEntry == null) {
                             viewModel.addEntry(farmerName=farmerName,village=village,mobileNumber=mobile,
                                 workType=workType,date=workDate,durationMinutes=selectedMinutes,ratePerHour=rate,
-                                paidAmount=paid,paymentMode=paymentMode,notes=notes,paymentDate=paymentDate,trolleyCount=selectedCount)
+                                paidAmount=paid,paymentMode=paymentMode,notes=notes,paymentDate=paymentDate,trolleyCount=selectedCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation)
                         } else {
                             viewModel.updateEntry(existingEntry.copy(farmerName=farmerName.trim(),village=village.trim(),mobileNumber=mobile.trim(),
                                 workType=workType,date=workDate,durationMinutes=selectedMinutes,ratePerHour=rate,totalBill=previewBill,
-                                trolleyCount=selectedCount,notes=notes))
+                                trolleyCount=selectedCount,notes=notes,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation))
                         }
                         if(saved) { onSaved(); onDismiss() } else formError=viewModel.message.value.ifBlank { "हिसाब save नहीं हुआ। दोबारा कोशिश करें।" }
                     },
+                    enabled = !evidenceBusy,
                     colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
                 ) { Text(if(existingEntry==null) "Save Entry" else "Update Entry") }
             }

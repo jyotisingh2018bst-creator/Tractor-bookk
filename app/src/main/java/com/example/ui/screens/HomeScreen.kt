@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,7 +55,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
     }
     val rateValid = rateInput.toDoubleOrNull()?.let(WorkRates::isValid) == true
 
-    var showSaveDialog by remember { mutableStateOf(false) }
+    var showSaveDialog by rememberSaveable { mutableStateOf(false) }
 
     // Summary calculations
     val totalKamai = entries.sumOf { it.totalBill }
@@ -384,15 +385,18 @@ fun SaveTimerDialog(
     trolleyCount: Int = 0,
     onDismiss: () -> Unit
 ) {
-    var farmerName by remember { mutableStateOf("") }
-    var village by remember { mutableStateOf("") }
-    var mobile by remember { mutableStateOf("") }
-    var paidAmount by remember { mutableStateOf("0") }
-    var paymentMode by remember { mutableStateOf("Cash") }
-    var workDate by remember { mutableStateOf(System.currentTimeMillis()) }
-    var paymentDate by remember { mutableStateOf(System.currentTimeMillis()) }
+    var farmerName by rememberSaveable { mutableStateOf("") }
+    var village by rememberSaveable { mutableStateOf("") }
+    var mobile by rememberSaveable { mutableStateOf("") }
+    var paidAmount by rememberSaveable { mutableStateOf("0") }
+    var paymentMode by rememberSaveable { mutableStateOf("Cash") }
+    var workDate by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
+    var paymentDate by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
 
-    var formError by remember { mutableStateOf("") }
+    var fieldPhoto by rememberSaveable { mutableStateOf("") }
+    var fieldLocation by rememberSaveable { mutableStateOf("") }
+    var evidenceBusy by remember { mutableStateOf(false) }
+    var formError by rememberSaveable { mutableStateOf("") }
     val paidValue = HisabInput.amount(paidAmount,true)
     val counted = trolleyCount > 0
     val totalMinutes = if (counted) 0 else ((elapsedSeconds + 59) / 60).toInt() // round up
@@ -418,6 +422,7 @@ fun SaveTimerDialog(
                     RadioButton(selected = paymentMode == "UPI", onClick = { paymentMode = "UPI" })
                     Text("Online")
                 }
+                FieldEvidenceEditor(fieldPhoto, fieldLocation,{ fieldPhoto=it },{ fieldLocation=it },{ evidenceBusy=it })
             }
         },
         confirmButton = {
@@ -431,10 +436,10 @@ fun SaveTimerDialog(
                     if(viewModel.addEntry(farmerName=farmerName,village=village,mobileNumber=mobile,
                         workType=workType,date=workDate,durationMinutes=totalMinutes,ratePerHour=rate,
                         paidAmount=paid,paymentMode=paymentMode,notes=if(counted) "Saved from Trolley Count" else "Saved from Live Timer",
-                        paymentDate=paymentDate,trolleyCount=trolleyCount)) {
+                        paymentDate=paymentDate,trolleyCount=trolleyCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation)) {
                         viewModel.resetTimer(); onDismiss()
                     } else formError=viewModel.message.value.ifBlank { "हिसाब save नहीं हुआ। दोबारा कोशिश करें।" }
-                },colors=ButtonDefaults.buttonColors(containerColor=ForestGreen)) { Text("Save Entry") }
+                },enabled=!evidenceBusy,colors=ButtonDefaults.buttonColors(containerColor=ForestGreen)) { Text("Save Entry") }
             }
         },
         dismissButton = {

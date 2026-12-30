@@ -80,7 +80,7 @@ class FirestoreSyncManager {
     suspend fun importMissing(uid: String, entries: List<WorkEntryEntity>, legacyProfile: Map<String, Any>?, histories: Map<Long,List<PaymentEvent>> = emptyMap(), expenses: List<DieselExpense> = emptyList()) {
         validUser(uid)
         // Transactions avoid overwriting already uploaded IDs even when another phone is importing.
-        for (chunk in entries.chunked(100)) {
+        for (chunk in entries.chunked(20)) {
             validUser(uid)
             db.runTransaction { t ->
                 val pairs = chunk.map { e -> records(uid).document(e.id.toString()) to e }
@@ -120,14 +120,17 @@ class FirestoreSyncManager {
         paymentMode = getString("paymentMode") ?: "Cash",
         notes = getString("notes") ?: "",
         timestamp = getLong("timestamp") ?: 0,
-        trolleyCount = (getLong("trolleyCount") ?: 0).toInt()
+        trolleyCount = (getLong("trolleyCount") ?: 0).toInt(),
+        fieldPhoto = getString("fieldPhoto") ?: "",
+        fieldLocation = getString("fieldLocation") ?: ""
     )
     companion object {
         fun WorkEntryEntity.toMap(): Map<String, Any> = mapOf(
             "id" to id, "farmerName" to farmerName, "village" to village, "mobileNumber" to mobileNumber,
             "workType" to workType, "date" to date, "durationMinutes" to durationMinutes,
             "ratePerHour" to ratePerHour, "totalBill" to totalBill, "paidAmount" to paidAmount,
-            "paymentMode" to paymentMode, "notes" to notes, "timestamp" to timestamp, "trolleyCount" to trolleyCount
+            "paymentMode" to paymentMode, "notes" to notes, "timestamp" to timestamp, "trolleyCount" to trolleyCount,
+            "fieldPhoto" to fieldPhoto, "fieldLocation" to fieldLocation
         )
         fun deterministicId(input: String): Long = (ByteBuffer.wrap(MessageDigest.getInstance("SHA-256").digest(input.toByteArray())).long and Long.MAX_VALUE).coerceAtLeast(1L)
     }

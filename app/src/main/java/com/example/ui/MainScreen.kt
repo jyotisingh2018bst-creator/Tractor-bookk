@@ -8,6 +8,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.ui.screens.*
@@ -27,9 +29,10 @@ fun MainScreen(viewModel: TractorViewModel) {
     val isAppLockEnabled = remember(settingsVersion) { viewModel.isAppLockEnabled }
     val isUnlocked by viewModel.isUnlocked.collectAsState()
 
+    val unlockedState = rememberSaveableStateHolder()
     if (isAppLockEnabled && !isUnlocked) {
         AppLockScreen(viewModel = viewModel, onUnlocked = {})
-    } else {
+    } else unlockedState.SaveableStateProvider("unlocked") {
         val items = listOf(
             Screen.Home,
             Screen.Hisab,
@@ -38,7 +41,7 @@ fun MainScreen(viewModel: TractorViewModel) {
             Screen.Settings
         )
 
-        var currentRoute by remember { mutableStateOf("home") }
+        var currentRoute by rememberSaveable { mutableStateOf("home") }
 
         val cloudStatus by viewModel.syncStatus.collectAsState()
         val cloudMessage by viewModel.message.collectAsState()

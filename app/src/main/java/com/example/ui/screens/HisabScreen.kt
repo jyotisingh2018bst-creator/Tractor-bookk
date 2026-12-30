@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.FarmerContact
 import com.example.data.WorkEntryEntity
 import com.example.data.WorkRates
 import com.example.data.HisabInput
@@ -302,12 +303,13 @@ fun WorkEntryCard(
 fun AddEditWorkDialog(
     viewModel: TractorViewModel,
     existingEntry: WorkEntryEntity?,
+    initialFarmer: FarmerContact? = null,
     onSaved: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    var farmerName by rememberSaveable { mutableStateOf(existingEntry?.farmerName ?: "") }
-    var village by rememberSaveable { mutableStateOf(existingEntry?.village ?: "") }
-    var mobile by rememberSaveable { mutableStateOf(existingEntry?.mobileNumber ?: "") }
+    var farmerName by rememberSaveable { mutableStateOf(existingEntry?.farmerName ?: initialFarmer?.name.orEmpty()) }
+    var village by rememberSaveable { mutableStateOf(existingEntry?.village ?: initialFarmer?.village.orEmpty()) }
+    var mobile by rememberSaveable { mutableStateOf(existingEntry?.mobileNumber ?: initialFarmer?.mobile.orEmpty()) }
     var workType by rememberSaveable { mutableStateOf(existingEntry?.workType ?: "Rotavator") }
     var countBilling by rememberSaveable { mutableStateOf(existingEntry?.isCountedTrolley == true) }
     var countStr by rememberSaveable { mutableStateOf((existingEntry?.trolleyCount?.takeIf { it > 0 } ?: 1).toString()) }
@@ -361,9 +363,13 @@ fun AddEditWorkDialog(
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 4.dp)
             ) {
-                OutlinedTextField(value = farmerName, onValueChange = { farmerName = it }, label = { Text("Kisan Name *") }, isError = formError.isNotBlank() && farmerName.isBlank(), singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = village, onValueChange = { village = it }, label = { Text("Village / Gaon") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                FarmerContactFields(
+                    viewModel, farmerName, village, mobile,
+                    onChange = { n, v, m -> farmerName=n; village=v; mobile=m },
+                    fixedFarmer = initialFarmer != null && existingEntry == null,
+                    allowSuggestions = existingEntry == null,
+                    nameError = formError.isNotBlank() && farmerName.isBlank()
+                )
 
                 LedgerDateField("Work date",workDate){workDate=it}
                 Box(modifier = Modifier.fillMaxWidth()) {

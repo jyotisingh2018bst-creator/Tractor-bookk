@@ -12,6 +12,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -19,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.FarmerDirectory
 import com.example.data.WorkEntryEntity
 import com.example.data.quantityLabel
 import com.example.data.rateUnit
@@ -45,8 +48,10 @@ data class FarmerSummary(
 @Composable
 fun KisanScreen(viewModel: TractorViewModel) {
     val entries by viewModel.entries.collectAsState()
-    var selectedFarmerKey by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var searchQuery by remember { mutableStateOf("") }
+    var selectedFarmerName by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedFarmerVillage by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    fun clearFarmer() { selectedFarmerName=null; selectedFarmerVillage=null }
 
     val farmerMap = mutableMapOf<Pair<String, String>, MutableList<WorkEntryEntity>>()
     for (entry in entries) {
@@ -54,7 +59,7 @@ fun KisanScreen(viewModel: TractorViewModel) {
         farmerMap.getOrPut(key) { mutableListOf() }.add(entry)
     }
 
-    val farmerSummaries = farmerMap.map { (key, list) ->
+    val allFarmerSummaries = farmerMap.map { (key, list) ->
         val totalMins = list.sumOf { it.durationMinutes }
         val bill = list.sumOf { it.totalBill }
         val paid = list.sumOf { it.paidAmount }
@@ -68,20 +73,19 @@ fun KisanScreen(viewModel: TractorViewModel) {
             totalPaid = paid,
             totalBakaya = bill - paid
         )
-    }.filter {
+    }.sortedByDescending { it.totalBakaya }
+    val farmerSummaries = allFarmerSummaries.filter {
         it.farmerName.contains(searchQuery, ignoreCase = true) ||
                 it.village.contains(searchQuery, ignoreCase = true)
-    }.sortedByDescending { it.totalBakaya }
-
-    val activeFarmerSummary = selectedFarmerKey?.let { key ->
-        farmerSummaries.find { it.farmerName == key.first && it.village == key.second }
     }
+
+    val activeFarmerSummary = allFarmerSummaries.find { it.farmerName == selectedFarmerName && it.village == selectedFarmerVillage }
 
     if (activeFarmerSummary != null) {
         FarmerKhataDetailScreen(
             summary = activeFarmerSummary,
             viewModel = viewModel,
-            onBack = { selectedFarmerKey = null }
+            onBack = { clearFarmer() }
         )
     } else {
         Scaffold(
@@ -136,7 +140,7 @@ fun KisanScreen(viewModel: TractorViewModel) {
                         FarmerSummaryCard(
                             summary = summary,
                             viewModel = viewModel,
-                            onClick = { selectedFarmerKey = Pair(summary.farmerName, summary.village) }
+                            onClick = { selectedFarmerName=summary.farmerName; selectedFarmerVillage=summary.village }
                         )
                     }
                 }
@@ -280,6 +284,9 @@ fun FarmerKhataDetailScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val contact = FarmerDirectory.contactFor(summary.entries)
+    var showAddHisab by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = !showAddHisab, onBack = onBack)
     val hours = summary.totalMinutes / 60
     val mins = summary.totalMinutes % 60
     val workBreakdown = summary.entries.groupBy { it.workType }
@@ -371,7 +378,7 @@ fun FarmerKhataDetailScreen(
                         Text("Ledger Summary", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ForestGreen)
                         Spacer(modifier = Modifier.height(8.dp))
                         Text("Village: ${summary.village.ifEmpty { "N/A" }}", fontSize = 13.sp)
-                        Text("Mobile: ${summary.entries.firstOrNull()?.mobileNumber ?: "N/A"}", fontSize = 13.sp)
+                        Text("Mobile: ${contact?.mobile?.ifBlank { "N/A" } ?: "N/A"}", fontSize = 13.sp)
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Total Time: ${hours}h ${mins}m", fontWeight = FontWeight.SemiBold)
@@ -384,6 +391,19 @@ fun FarmerKhataDetailScreen(
                             Text("Bakaya: ₹${summary.totalBakaya}", color = if (summary.totalBakaya > 0) Color(0xFFDC2626) else ForestGreen, fontWeight = FontWeight.Bold)
                         }
                     }
+                }
+            }
+
+            item {
+                Button(
+                    onClick = { showAddHisab=true },
+                    enabled = contact != null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min=50.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                ) {
+                    Icon(Icons.Default.Add,null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("इस किसान का नया हिसाब जोड़ें",fontWeight=FontWeight.Bold)
                 }
             }
 
@@ -446,5 +466,13 @@ fun FarmerKhataDetailScreen(
                 }
             }
         }
+    }
+    if (showAddHisab && contact != null) {
+        AddEditWorkDialog(
+            viewModel = viewModel,
+            existingEntry = null,
+            initialFarmer = contact,
+            onDismiss = { showAddHisab=false }
+        )
     }
 }

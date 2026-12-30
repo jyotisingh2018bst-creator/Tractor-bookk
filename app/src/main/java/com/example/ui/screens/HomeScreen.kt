@@ -408,9 +408,11 @@ fun SaveTimerDialog(
         text = {
             Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if(counted) "$trolleyCount trolley × ₹${WorkRates.format(rate)} = ₹${WorkRates.format(calculatedBill)}" else "Duration: ${totalMinutes / 60}h ${totalMinutes % 60}m | Bill: ₹$calculatedBill", fontWeight = FontWeight.Bold, color = ForestGreen)
-                OutlinedTextField(value = farmerName, onValueChange = { farmerName = it }, label = { Text("Kisan Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = village, onValueChange = { village = it }, label = { Text("Village / Gaon") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                FarmerContactFields(
+                    viewModel, farmerName, village, mobile,
+                    onChange = { n, v, m -> farmerName=n; village=v; mobile=m },
+                    nameError = formError.isNotBlank() && farmerName.isBlank()
+                )
                 LedgerDateField("Work date",workDate){workDate=it}
                 OutlinedTextField(value = paidAmount, onValueChange = { paidAmount = it }, label = { Text("Paid Amount (₹) · optional") }, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal), isError=paidValue==null, singleLine = true, modifier = Modifier.fillMaxWidth())
 

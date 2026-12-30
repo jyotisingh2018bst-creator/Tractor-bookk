@@ -174,9 +174,9 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
                     Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment=Alignment.CenterVertically) {
-                            Text("Screen lock (this phone)",fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f)); Switch(lockEnabled,{ v -> if(v) showPin=true else { lockEnabled=false;viewModel.isAppLockEnabled=false } })
+                            Text("App lock • PIN / fingerprint",fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f)); Switch(lockEnabled,{ v -> if(v) showPin=true else { lockEnabled=false;viewModel.isAppLockEnabled=false } })
                         }
-                        if(lockEnabled) OutlinedButton(onClick={showPin=true}) { Text("Change PIN") }
+                        if(lockEnabled) { OutlinedButton(onClick={showPin=true}) { Text("Change PIN") }; Text("Automatically locks when you leave the app. Uses the fingerprint already registered on this phone.",style=MaterialTheme.typography.bodySmall) }
                         Text("Firebase Project: ${viewModel.projectId}",style=MaterialTheme.typography.labelSmall)
                     }
                 }
@@ -187,6 +187,14 @@ fun SettingsScreen(viewModel: TractorViewModel) {
     if(importText!=null) AlertDialog(onDismissRequest={importText=null},title={Text("Import backup?")},text={Text("Merge backup into ${user?.email}? Existing record IDs will remain unchanged.")},confirmButton={Button(onClick={val raw=importText;importText=null;if(raw!=null)viewModel.importBackupJson(raw)}){Text("Import")}},dismissButton={TextButton(onClick={importText=null}){Text("Cancel")}})
     if(showPin) {
         var pin by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest={showPin=false},title={Text("Set 4 digit PIN")},text={OutlinedTextField(pin,{pin=it.filter(Char::isDigit).take(4)},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword),label={Text("PIN")})},confirmButton={Button(onClick={viewModel.appLockPin=pin;viewModel.isAppLockEnabled=true;lockEnabled=true;viewModel.unlockApp();showPin=false},enabled=pin.length==4){Text("Save")}},dismissButton={TextButton(onClick={showPin=false}){Text("Cancel")}})
+        var confirmation by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest={showPin=false},title={Text("Set app PIN (4–6 digits)")},text={
+            Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                Text("PIN is saved on this phone. Registered fingerprint also unlocks the app.")
+                OutlinedTextField(pin,{pin=it.filter { c->c in '0'..'9' }.take(6)},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword),label={Text("New PIN")},singleLine=true)
+                OutlinedTextField(confirmation,{confirmation=it.filter { c->c in '0'..'9' }.take(6)},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword),label={Text("Confirm PIN")},singleLine=true)
+                if(confirmation.isNotEmpty() && confirmation!=pin) Text("PINs do not match",color=MaterialTheme.colorScheme.error)
+            }
+        },confirmButton={Button(onClick={viewModel.setAppPin(pin);viewModel.unlockApp();viewModel.isAppLockEnabled=true;lockEnabled=true;showPin=false},enabled=pin.length in 4..6 && pin==confirmation){Text("Save")}},dismissButton={TextButton(onClick={showPin=false}){Text("Cancel")}})
     }
 }

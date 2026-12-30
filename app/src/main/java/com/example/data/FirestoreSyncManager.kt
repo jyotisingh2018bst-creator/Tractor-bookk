@@ -17,20 +17,24 @@ import java.security.MessageDigest
 class FirestoreSyncManager {
     private val db get() = FirebaseFirestore.getInstance()
     private fun user(uid: String) = db.collection("users").document(uid)
+    private fun diesel(uid: String) = user(uid).collection("dieselExpenses")
     private fun records(uid: String) = user(uid).collection("transactions")
     private fun profile(uid: String) = user(uid).collection("settings").document("profile")
     private fun validUser(uid: String) {
         require(FirebaseAuth.getInstance().currentUser?.uid == uid) { "Sign in again" }
     }
 
-    data class Snapshot(val entries: List<WorkEntryEntity>, val cached: Boolean, val pending: Boolean)
+    data class Snapshot(val entries: List<WorkEntryEntity>, val histories: Map<Long, List<PaymentEvent>>, val cached: Boolean, val pending: Boolean)
     fun observeEntries(uid: String, accept: (Snapshot) -> Unit, error: (Exception) -> Unit): ListenerRegistration {
         validUser(uid)
         return records(uid).addSnapshotListener(MetadataChanges.INCLUDE) { value, failure ->
             if (failure != null) error(failure)
             else if (value != null) try {
                 val list = value.documents.map { it.toEntry() }.sortedWith(compareByDescending<WorkEntryEntity> { it.date }.thenByDescending { it.timestamp })
-                accept(Snapshot(list, value.metadata.isFromCache, value.metadata.hasPendingWrites()))
+                val histories = value.documents.associate { doc ->
+                    doc.id.toLong() to ((doc.get("payments") as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.let { m -> PaymentEvent.parse(m) } } ?: emptyList())
+                }
+                accept(Snapshot(list, histories, value.metadata.isFromCache, value.metadata.hasPendingWrites()))
             } catch (e: Exception) { error(e) }
         }
     }
@@ -41,17 +45,28 @@ class FirestoreSyncManager {
             else if (value != null) accept(value.data, value.metadata.isFromCache, value.metadata.hasPendingWrites())
         }
     }
-    fun upload(uid: String, e: WorkEntryEntity): Task<Void> { validUser(uid); return records(uid).document(e.id.toString()).set(e.toMap()) }
+    fun upload(uid: String, e: WorkEntryEntity, payments: List<PaymentEvent>): Task<Void> { validUser(uid); return records(uid).document(e.id.toString()).set(e.toMap() + ("payments" to payments.map { it.toMap() })) }
+    fun updateDetails(uid: String, e: WorkEntryEntity): Task<Void> { validUser(uid); return records(uid).document(e.id.toString()).update(e.toMap() - setOf("paidAmount","paymentMode")) }
+    fun observeDiesel(uid: String, accept: (List<DieselExpense>,Boolean,Boolean) -> Unit, error: (Exception) -> Unit): ListenerRegistration {
+        validUser(uid)
+        return diesel(uid).addSnapshotListener(MetadataChanges.INCLUDE) { value, failure ->
+            if (failure != null) error(failure)
+            else if (value != null) accept(value.documents.mapNotNull { it.data?.let { m -> DieselExpense.parse(m) } }.sortedByDescending { it.date }, value.metadata.isFromCache, value.metadata.hasPendingWrites())
+        }
+    }
+    fun saveDiesel(uid: String, e: DieselExpense): Task<Void> { validUser(uid); return diesel(uid).document(e.id.toString()).set(e.toMap()) }
+    fun deleteDiesel(uid: String, id: Long): Task<Void> { validUser(uid); return diesel(uid).document(id.toString()).delete() }
     fun delete(uid: String, id: Long): Task<Void> { validUser(uid); return records(uid).document(id.toString()).delete() }
-    fun addPayment(uid: String, id: Long, amount: Double, mode: String): Task<Void> { validUser(uid); return records(uid).document(id.toString()).update(mapOf("paidAmount" to FieldValue.increment(amount), "paymentMode" to mode)) }
+    fun addPayment(uid: String, id: Long, event: PaymentEvent): Task<Void> { validUser(uid); return records(uid).document(id.toString()).update(mapOf("paidAmount" to FieldValue.increment(event.amount), "paymentMode" to event.mode, "payments" to FieldValue.arrayUnion(event.toMap()))) }
     fun saveProfile(uid: String, data: Map<String, Any>): Task<Void> { validUser(uid); return profile(uid).set(data, SetOptions.merge()) }
     suspend fun verifySync(uid: String) {
         validUser(uid)
         db.waitForPendingWrites().await()
         records(uid).get(Source.SERVER).await()
         profile(uid).get(Source.SERVER).await()
+        diesel(uid).get(Source.SERVER).await()
     }
-    suspend fun importMissing(uid: String, entries: List<WorkEntryEntity>, legacyProfile: Map<String, Any>?) {
+    suspend fun importMissing(uid: String, entries: List<WorkEntryEntity>, legacyProfile: Map<String, Any>?, histories: Map<Long,List<PaymentEvent>> = emptyMap(), expenses: List<DieselExpense> = emptyList()) {
         validUser(uid)
         // Transactions avoid overwriting already uploaded IDs even when another phone is importing.
         for (chunk in entries.chunked(100)) {
@@ -59,7 +74,7 @@ class FirestoreSyncManager {
             db.runTransaction { t ->
                 val pairs = chunk.map { e -> records(uid).document(e.id.toString()) to e }
                 val absent = pairs.map { (ref, e) -> Triple(ref, e, !t.get(ref).exists()) }
-                absent.filter { it.third }.forEach { t.set(it.first, it.second.toMap()) }
+                absent.filter { it.third }.forEach { t.set(it.first, it.second.toMap() + ("payments" to histories[it.second.id].orEmpty().map { event -> event.toMap() })) }
                 null
             }.await()
         }
@@ -68,6 +83,15 @@ class FirestoreSyncManager {
             if (!t.get(ref).exists()) t.set(ref, legacyProfile)
             null
         }.await()
+        for (chunk in expenses.chunked(100)) {
+            validUser(uid)
+            db.runTransaction { t ->
+                val pairs = chunk.map { e -> diesel(uid).document(e.id.toString()) to e }
+                val absent = pairs.filter { !t.get(it.first).exists() }
+                absent.forEach { t.set(it.first, it.second.toMap()) }
+                null
+            }.await()
+        }
         verifySync(uid)
     }
 

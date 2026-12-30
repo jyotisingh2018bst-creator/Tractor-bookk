@@ -15,6 +15,8 @@ import com.example.data.FirestoreSyncManager
 import com.example.data.TractorRepository
 import com.example.data.WorkEntryEntity
 import com.example.data.WorkRates
+import com.example.data.PaymentEvent
+import com.example.data.DieselExpense
 import com.google.android.gms.tasks.Task
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -40,6 +42,13 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     private var authListener: FirebaseAuth.AuthStateListener? = null
     private var entriesListener: ListenerRegistration? = null
     private var settingsListener: ListenerRegistration? = null
+    private var dieselListener: ListenerRegistration? = null
+    private val _histories = MutableStateFlow<Map<Long,List<PaymentEvent>>>(emptyMap())
+    val histories = _histories.asStateFlow()
+    private val _dieselExpenses = MutableStateFlow<List<DieselExpense>>(emptyList())
+    val dieselExpenses = _dieselExpenses.asStateFlow()
+    private var dieselCached = true
+    private var dieselPending = false
     private val _configured = MutableStateFlow(false)
     val configured = _configured.asStateFlow()
     private val _user = MutableStateFlow<FirebaseUser?>(null)
@@ -110,12 +119,40 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     var isAppLockEnabled: Boolean
         get() = prefs.getBoolean(lockKey("enabled"), false)
         set(v) { prefs.edit().putBoolean(lockKey("enabled"), v).apply(); _settingsVersion.value++ }
-    var appLockPin: String
-        get() = prefs.getString(lockKey("pin"), "1234") ?: "1234"
-        set(v) { prefs.edit().putString(lockKey("pin"), v).apply(); _settingsVersion.value++ }
+    private fun pinHash(pin: String, salt: ByteArray): ByteArray {
+        val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(), salt, 120000, 256)
+        return try { javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).encoded } finally { spec.clearPassword() }
+    }
+    fun setAppPin(pin: String) {
+        require(pin.length in 4..6 && pin.all { it in '0'..'9' })
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val flags = android.util.Base64.NO_WRAP
+        prefs.edit().putString(lockKey("salt"),android.util.Base64.encodeToString(salt,flags))
+            .putString(lockKey("hash"),android.util.Base64.encodeToString(pinHash(pin,salt),flags))
+            .remove(lockKey("pin")).remove(lockKey("fails")).remove(lockKey("retry")).apply()
+    }
+    fun checkPin(pin: String): Boolean {
+        if (System.currentTimeMillis() < prefs.getLong(lockKey("retry"),0)) return false
+        val hash = prefs.getString(lockKey("hash"),null)
+        val salt = prefs.getString(lockKey("salt"),null)
+        val matches = if (hash != null && salt != null) runCatching {
+            java.security.MessageDigest.isEqual(pinHash(pin,android.util.Base64.decode(salt,android.util.Base64.NO_WRAP)),android.util.Base64.decode(hash,android.util.Base64.NO_WRAP))
+        }.getOrDefault(false) else prefs.getString(lockKey("pin"),null) == pin
+        if (matches) {
+            if (hash == null) setAppPin(pin)
+            prefs.edit().remove(lockKey("fails")).remove(lockKey("retry")).apply()
+        } else {
+            val count = prefs.getInt(lockKey("fails"),0)+1
+            val edit = prefs.edit().putInt(lockKey("fails"),count)
+            if (count >= 5) edit.putLong(lockKey("retry"),System.currentTimeMillis()+30000).putInt(lockKey("fails"),0)
+            edit.apply()
+        }
+        return matches
+    }
     private val _isUnlocked = MutableStateFlow(false)
     val isUnlocked = _isUnlocked.asStateFlow()
     fun unlockApp() { _isUnlocked.value = true }
+    fun relockApp() { if (isAppLockEnabled) _isUnlocked.value = false }
 
 
     fun configure(raw: String) {
@@ -161,8 +198,9 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     }
     private fun switchAccount(u: FirebaseUser?, force: Boolean = false) {
         if (!force && u?.uid == activeUid && u != null) { _user.value = u; return }
-        entriesListener?.remove(); settingsListener?.remove()
-        entriesListener = null; settingsListener = null
+        entriesListener?.remove(); settingsListener?.remove(); dieselListener?.remove()
+        entriesListener = null; settingsListener = null; dieselListener = null
+        _histories.value = emptyMap(); _dieselExpenses.value = emptyList(); dieselCached = true; dieselPending = false
         activeUid = u?.uid
         _user.value = u
         _entries.value = emptyList(); profile = emptyMap(); _settingsVersion.value++
@@ -178,10 +216,14 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         entriesListener = cloud.observeEntries(uid, { snapshot ->
             if (activeUid == uid) {
                 _entries.value = snapshot.entries
+                _histories.value = snapshot.histories
                 recordsCached = snapshot.cached; recordsPending = snapshot.pending
                 recordsReady = !snapshot.cached || snapshot.entries.isNotEmpty() || prefs.getBoolean("$uid:restored",false)
                 refreshStatus()
             }
+        }, err)
+        dieselListener = cloud.observeDiesel(uid, { list, cached, pending ->
+            if (activeUid == uid) { _dieselExpenses.value = list; dieselCached = cached; dieselPending = pending; refreshStatus() }
         }, err)
         settingsListener = cloud.observeProfile(uid, { data, cached, pending ->
             if (activeUid == uid) {
@@ -198,8 +240,8 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         _dataReady.value = recordsReady && profileReady
         _status.value = when {
             failed -> "Sync error"
-            recordsPending || profilePending -> "Pending cloud sync"
-            recordsCached || profileCached -> "Offline / local cache"
+            recordsPending || profilePending || dieselPending -> "Pending cloud sync"
+            recordsCached || profileCached || dieselCached -> "Offline / local cache"
             else -> "Synced"
         }
         if (_status.value == "Synced" && _dataReady.value) {
@@ -286,49 +328,64 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     fun pauseTimer() { _isTimerRunning.value = false; timerJob?.cancel() }
     fun resetTimer() { pauseTimer(); _timerSeconds.value = 0 }
     private fun newId(): Long = (SecureRandom().nextLong() and Long.MAX_VALUE).coerceAtLeast(1)
-    fun addEntry(farmerName: String,village: String,mobileNumber: String,workType: String,date: Long,durationMinutes: Int,ratePerHour: Double,paidAmount: Double,paymentMode: String,notes: String) {
+    fun addEntry(farmerName: String,village: String,mobileNumber: String,workType: String,date: Long,durationMinutes: Int,ratePerHour: Double,paidAmount: Double,paymentMode: String,notes: String,paymentDate: Long = date) {
         val uid = activeUid ?: return
         if (farmerName.isBlank() || durationMinutes < 0 || !ratePerHour.isFinite() || ratePerHour < 0 || !paidAmount.isFinite() || paidAmount < 0) { _message.value = "Invalid work record."; return }
         val bill = kotlin.math.round(durationMinutes / 60.0 * ratePerHour * 100.0) / 100.0
         val e = WorkEntryEntity(newId(),farmerName.trim(),village.trim(),mobileNumber.trim(),workType,date,durationMinutes,ratePerHour,bill,paidAmount,paymentMode,notes)
-        observeWrite(uid, cloud.upload(uid,e))
+        observeWrite(uid, cloud.upload(uid,e,if (paidAmount > 0) listOf(PaymentEvent.create(paidAmount,paymentMode,paymentDate)) else emptyList()))
     }
     fun updateEntry(entry: WorkEntryEntity) {
         val uid = activeUid ?: return
         if (entry.farmerName.isBlank() || entry.durationMinutes<0 || !entry.totalBill.isFinite() || entry.totalBill<0 || !entry.paidAmount.isFinite() || entry.paidAmount<0) { _message.value = "Invalid record."; return }
-        observeWrite(uid,cloud.upload(uid,entry))
+        observeWrite(uid,cloud.updateDetails(uid,entry))
     }
     fun deleteEntry(entry: WorkEntryEntity) {
         val uid = activeUid ?: return
         observeWrite(uid,cloud.delete(uid,entry.id))
     }
-    fun recordPayment(entry: WorkEntryEntity, additionalPaid: Double, mode: String) {
+    fun recordPayment(entry: WorkEntryEntity, additionalPaid: Double, mode: String, date: Long = System.currentTimeMillis()) {
         val uid = activeUid ?: return
         if (!additionalPaid.isFinite() || additionalPaid <= 0) { _message.value = "Invalid payment amount."; return }
-        observeWrite(uid, cloud.addPayment(uid,entry.id,additionalPaid,mode))
+        observeWrite(uid, cloud.addPayment(uid,entry.id,PaymentEvent.create(additionalPaid,mode,date)))
     }
 
+    fun saveDiesel(id: Long?, date: Long, amount: Double, liters: Double, note: String) {
+        val uid = activeUid ?: return
+        val e = DieselExpense(id ?: newId(),date,amount,liters,note.trim())
+        if (!e.valid()) { reportMessage("Invalid diesel expense"); return }
+        observeDieselWrite(uid,cloud.saveDiesel(uid,e))
+    }
+    fun deleteDiesel(e: DieselExpense) {
+        val uid = activeUid ?: return
+        observeDieselWrite(uid,cloud.deleteDiesel(uid,e.id))
+    }
+    private fun observeDieselWrite(uid: String, task: Task<Void>) {
+        dieselPending = true; refreshStatus()
+        task.addOnFailureListener { if (activeUid == uid) { failed = true; refreshStatus(); reportMessage("Diesel sync failed: ${it.localizedMessage}") } }
+    }
     private fun exportList(list: List<WorkEntryEntity>, p: Map<String, Any>, version: Int): String {
         val arr = JSONArray()
         list.forEach { e -> arr.put(JSONObject().apply {
             put("id",e.id); put("farmerName",e.farmerName); put("village",e.village); put("mobileNumber",e.mobileNumber)
             put("workType",e.workType); put("date",e.date); put("durationMinutes",e.durationMinutes); put("ratePerHour",e.ratePerHour)
+            if (version >= 3) put("payments",JSONArray(_histories.value[e.id].orEmpty().map { JSONObject(it.toMap()) }))
             put("totalBill",e.totalBill); put("paidAmount",e.paidAmount); put("paymentMode",e.paymentMode); put("notes",e.notes); put("timestamp",e.timestamp)
         }) }
-        return JSONObject(p).put("format_version",version).put("entries",arr).toString(2)
+        return JSONObject(p).put("format_version",version).put("entries",arr).apply { if (version>=3) put("dieselExpenses",JSONArray(_dieselExpenses.value.map { JSONObject(it.toMap()) })) }.toString(2)
     }
-    fun exportBackupJson(): String = exportList(entries.value, profileData() + ("workRates" to workRateDefaults()),2)
+    fun exportBackupJson(): String = exportList(entries.value, profileData() + ("workRates" to workRateDefaults()),3)
     private fun legacyProfile() = mapOf("ownerName" to legacy.ownerName,"ownerPhone" to legacy.ownerPhone,"tractorNumber" to legacy.tractorNumber,"upiId" to legacy.upiId,"defaultRate" to legacy.defaultRate)
     suspend fun exportLegacyBackupJson(): String = exportList(legacy.allEntries.first(),legacyProfile(),1)
     private fun legacyId(e: WorkEntryEntity): Long = FirestoreSyncManager.deterministicId("legacy:${e.id}:${e.timestamp}:${e.date}:${e.farmerName}:${e.village}:${e.mobileNumber}:${e.workType}:${e.durationMinutes}:${e.ratePerHour}")
     private fun valid(e: WorkEntryEntity) = e.farmerName.isNotBlank() && e.durationMinutes >= 0 && e.ratePerHour.isFinite() && e.ratePerHour >= 0 && e.totalBill.isFinite() && e.totalBill >= 0 && e.paidAmount.isFinite() && e.paidAmount >= 0
-    private fun importEntries(uid: String, list: List<WorkEntryEntity>, p: Map<String,Any>?) {
+    private fun importEntries(uid: String, list: List<WorkEntryEntity>, p: Map<String,Any>?, history: Map<Long,List<PaymentEvent>> = emptyMap(), expenses: List<DieselExpense> = emptyList()) {
         if (_busy.value) return
         require(list.all(::valid)) { "Backup has invalid records; nothing imported." }
         viewModelScope.launch {
             _busy.value = true; _status.value = "Importing…"; _message.value = ""
             try {
-                withTimeout(90000) { cloud.importMissing(uid,list,p) }
+                withTimeout(90000) { cloud.importMissing(uid,list,p,history,expenses) }
                 failed = false; refreshStatus(); _message.value = "${list.size} records verified in cloud (existing IDs kept). Original backup retained."
             } catch (e: TimeoutCancellationException) { _message.value = "Import not fully confirmed. Re-import safely when online."; _status.value = "Import incomplete" }
             catch (e: CancellationException) { throw e }
@@ -365,7 +422,13 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
                 }.toMap()
                 if (rates.isNotEmpty()) backupProfile["workRates"] = rates
             }
-            importEntries(uid,list,backupProfile)
+            val history = list.indices.associate { i ->
+                val a = arr.getJSONObject(i).optJSONArray("payments") ?: JSONArray()
+                list[i].id to (0 until a.length()).map { j -> val o=a.getJSONObject(j); PaymentEvent.parse(o.keys().asSequence().associateWith { o.get(it) }) ?: error("Invalid payment") }
+            }
+            val a = root.optJSONArray("dieselExpenses") ?: JSONArray()
+            val expenses = (0 until a.length()).map { j -> val o=a.getJSONObject(j); DieselExpense.parse(o.keys().asSequence().associateWith { o.get(it) }) ?: error("Invalid diesel expense") }
+            importEntries(uid,list,backupProfile,history,expenses)
             true
         } catch(e:Exception){ _message.value = "Invalid backup: ${e.localizedMessage}"; false }
     }
@@ -374,5 +437,5 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
             .onFailure { _message.value = it.message ?: "Invalid Firebase configuration" }
     }
 
-    override fun onCleared() { entriesListener?.remove(); settingsListener?.remove(); authListener?.let { auth?.removeAuthStateListener(it) }; super.onCleared() }
+    override fun onCleared() { entriesListener?.remove(); settingsListener?.remove(); dieselListener?.remove(); authListener?.let { auth?.removeAuthStateListener(it) }; super.onCleared() }
 }

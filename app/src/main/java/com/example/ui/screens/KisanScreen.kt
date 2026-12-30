@@ -430,7 +430,7 @@ fun FarmerKhataDetailScreen(
                         Text("Time: ${eHours}h ${eMins}m @ ₹${entry.ratePerHour}/hr", fontSize = 12.sp)
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Bill: ₹${entry.totalBill} | Paid: ₹${entry.paidAmount} (${entry.paymentMode})", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Text("Bill: ₹${entry.totalBill} | Paid: ₹${entry.paidAmount}", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             Text(if (eBakaya > 0) "Due: ₹$eBakaya" else "Paid", fontSize = 12.sp, color = if (eBakaya > 0) Color.Red else Color(0xFF16A34A), fontWeight = FontWeight.Bold)
                         }
                     }

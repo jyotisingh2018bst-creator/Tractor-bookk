@@ -17,6 +17,15 @@ service cloud.firestore {
         && request.resource.data.paidAmount is number
         && request.resource.data.paidAmount >= 0;
     }
+    match /users/{uid}/dieselExpenses/{id} {
+      allow read, delete: if googleOwner(uid);
+      allow create, update: if googleOwner(uid)
+        && request.resource.data.id is int
+        && request.resource.data.date is int && request.resource.data.date > 0
+        && request.resource.data.amount is number && request.resource.data.amount > 0
+        && request.resource.data.liters is number && request.resource.data.liters >= 0
+        && request.resource.data.note is string;
+    }
     match /users/{uid}/settings/{id} {
       allow read, write: if googleOwner(uid) && id == 'profile';
     }

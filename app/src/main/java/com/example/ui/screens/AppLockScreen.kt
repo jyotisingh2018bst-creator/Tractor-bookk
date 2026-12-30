@@ -30,8 +30,12 @@ fun AppLockScreen(viewModel: TractorViewModel, onUnlocked: () -> Unit) {
     var enteredPin by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    val biometricAvailable = BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
     fun triggerBiometric() {
-        val activity = context as? FragmentActivity ?: return
+        if (!biometricAvailable) { errorMessage = "Register fingerprint in phone settings or use PIN."; return }
+        var current = context
+        while (current is android.content.ContextWrapper && current !is FragmentActivity) current = current.baseContext
+        val activity = current as? FragmentActivity ?: return
         val executor = ContextCompat.getMainExecutor(context)
         val biometricPrompt = BiometricPrompt(activity, executor, object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
@@ -51,7 +55,8 @@ fun AppLockScreen(viewModel: TractorViewModel, onUnlocked: () -> Unit) {
 
         val promptInfo = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Unlock Tractor Book")
-            .setSubtitle("Use your phone fingerprint or face unlock")
+            .setSubtitle("Use your registered fingerprint")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .setNegativeButtonText("Use PIN")
             .build()
 
@@ -64,7 +69,7 @@ fun AppLockScreen(viewModel: TractorViewModel, onUnlocked: () -> Unit) {
 
     LaunchedEffect(Unit) {
         val biometricManager = BiometricManager.from(context)
-        if (biometricManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS) {
+        if (biometricAvailable) {
             triggerBiometric()
         }
     }
@@ -87,26 +92,28 @@ fun AppLockScreen(viewModel: TractorViewModel, onUnlocked: () -> Unit) {
             ) {
                 Icon(Icons.Default.Lock, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(48.dp))
                 Text("Tractor Book Locked", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("Unlock with Fingerprint, Face ID, or PIN", fontSize = 13.sp, color = Color.Gray)
+                Text("Unlock with fingerprint or your PIN", fontSize = 13.sp, color = Color.Gray)
 
                 Button(
                     onClick = { triggerBiometric() },
+                    enabled = biometricAvailable,
                     colors = ButtonDefaults.buttonColors(containerColor = HarvestYellow, contentColor = Color.Black),
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Icon(Icons.Default.Fingerprint, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Unlock with Fingerprint / Face", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("Unlock with Fingerprint", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
 
                 Divider()
 
                 OutlinedTextField(
                     value = enteredPin,
-                    onValueChange = { enteredPin = it; errorMessage = null },
-                    label = { Text("Or Enter 4-digit PIN") },
+                    onValueChange = { enteredPin = it.filter { c-> c in '0'..'9' }.take(6); errorMessage = null },
+                    label = { Text("Enter 4–6 digit PIN") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -116,11 +123,11 @@ fun AppLockScreen(viewModel: TractorViewModel, onUnlocked: () -> Unit) {
 
                 Button(
                     onClick = {
-                        if (enteredPin == viewModel.appLockPin) {
+                        if (viewModel.checkPin(enteredPin)) {
                             viewModel.unlockApp()
                             onUnlocked()
                         } else {
-                            errorMessage = "Wrong PIN! Default is 1234"
+                            errorMessage = "Incorrect PIN or temporarily locked. Try again in 30 seconds."
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),

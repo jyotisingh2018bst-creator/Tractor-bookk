@@ -2,7 +2,7 @@ package com.example
 
 import android.os.Bundle
 import android.net.Uri
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -28,8 +28,13 @@ import com.example.ui.theme.TractorBookTheme
 import com.example.viewmodel.TractorViewModel
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val viewModel: TractorViewModel by viewModels()
+
+    override fun onStop() {
+        super.onStop()
+        viewModel.relockApp()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +48,11 @@ class MainActivity : ComponentActivity() {
                 val message by viewModel.message.collectAsState()
                 val busy by viewModel.busy.collectAsState()
                 val legacyCount by viewModel.legacyCount.collectAsState()
+                val lockVersion by viewModel.settingsVersion.collectAsState()
+                LaunchedEffect(lockVersion) {
+                    if (viewModel.isAppLockEnabled) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                }
                 val scope = rememberCoroutineScope()
                 val configPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
                     if (uri != null) try {

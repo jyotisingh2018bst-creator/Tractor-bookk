@@ -35,6 +35,11 @@ import java.util.*
 fun HisabScreen(viewModel: TractorViewModel) {
     val context = LocalContext.current
     val entries by viewModel.entries.collectAsState()
+    val histories by viewModel.histories.collectAsState()
+    var ledgerPage by remember { mutableStateOf("") }
+    var historyId by remember { mutableStateOf<Long?>(null) }
+    if (ledgerPage == "payment") { PaymentHistoryScreen(viewModel,historyId){ledgerPage=""}; return }
+    if (ledgerPage == "diesel") { DieselScreen(viewModel){ledgerPage=""}; return }
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("All") }
@@ -52,8 +57,8 @@ fun HisabScreen(viewModel: TractorViewModel) {
         val matchesFilter = when (selectedFilter) {
             "Bakaya" -> bakaya > 0
             "Poora" -> bakaya <= 0
-            "Cash" -> entry.paymentMode == "Cash"
-            "UPI" -> entry.paymentMode == "UPI"
+            "Cash" -> histories[entry.id].orEmpty().any { it.mode == "Cash" }
+            "UPI" -> histories[entry.id].orEmpty().any { it.mode == "UPI" }
             else -> true
         }
         matchesSearch && matchesFilter
@@ -70,6 +75,10 @@ fun HisabScreen(viewModel: TractorViewModel) {
             ) {
                 Text("Hisab Kitab (All Entries)", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
 
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick={historyId=null;ledgerPage="payment"},modifier=Modifier.weight(1f)){Text("Payment history")}
+                    OutlinedButton(onClick={ledgerPage="diesel"},modifier=Modifier.weight(1f)){Text("Diesel खर्च")}
+                }
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
@@ -137,6 +146,7 @@ fun HisabScreen(viewModel: TractorViewModel) {
                     WorkEntryCard(
                         entry = entry,
                         onRecordPayment = { paymentEntryTarget = entry },
+                        onHistory = { historyId=entry.id; ledgerPage="payment" },
                         onEdit = { editingEntry = entry; showAddDialog = true },
                         onShareWhatsApp = { whatsappShareTarget = entry },
                         onDelete = { viewModel.deleteEntry(entry) }
@@ -174,6 +184,7 @@ fun HisabScreen(viewModel: TractorViewModel) {
 fun WorkEntryCard(
     entry: WorkEntryEntity,
     onRecordPayment: () -> Unit,
+    onHistory: () -> Unit = {},
     onEdit: () -> Unit,
     onShareWhatsApp: () -> Unit,
     onDelete: () -> Unit
@@ -233,7 +244,7 @@ fun WorkEntryCard(
                 }
                 Column {
                     Text("Paid", fontSize = 11.sp, color = Color.Gray)
-                    Text("₹${entry.paidAmount} (${entry.paymentMode})", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("₹${entry.paidAmount}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -257,6 +268,7 @@ fun WorkEntryCard(
                     Spacer(modifier = Modifier.width(8.dp))
                 }
 
+                IconButton(onClick = onHistory, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.History, contentDescription = "Payment history", tint = ForestGreen) }
                 IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.Edit, contentDescription = "Edit Entry", tint = ForestGreen)
                 }
@@ -284,6 +296,8 @@ fun AddEditWorkDialog(
     var mobile by remember { mutableStateOf(existingEntry?.mobileNumber ?: "") }
     var workType by remember { mutableStateOf(existingEntry?.workType ?: "Rotavator") }
 
+    var workDate by remember { mutableStateOf(existingEntry?.date ?: System.currentTimeMillis()) }
+    var paymentDate by remember { mutableStateOf(System.currentTimeMillis()) }
     val initialMinutes = existingEntry?.durationMinutes ?: 60
     var hoursStr by remember { mutableStateOf((initialMinutes / 60).toString()) }
     var minsStr by remember { mutableStateOf((initialMinutes % 60).toString()) }
@@ -315,6 +329,7 @@ fun AddEditWorkDialog(
                 OutlinedTextField(value = village, onValueChange = { village = it }, label = { Text("Village / Gaon") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
+                LedgerDateField("Work date",workDate){workDate=it}
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = { expandedWork = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("Work Type: $workType")
@@ -341,18 +356,16 @@ fun AddEditWorkDialog(
                     OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text("Rate (₹/hr)") }, singleLine = true, isError = !rateValid, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                 }
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = paidStr, onValueChange = { paidStr = it }, label = { Text("Paid Amount (₹)") }, singleLine = true, modifier = Modifier.weight(1f))
-                    Box(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = paymentMode == "Cash", onClick = { paymentMode = "Cash" })
-                            Text("Cash")
-                            RadioButton(selected = paymentMode == "UPI", onClick = { paymentMode = "UPI" })
-                            Text("UPI")
+                if (existingEntry == null) {
+                    OutlinedTextField(value = paidStr, onValueChange = { paidStr = it }, label = { Text("Paid Amount (₹)") }, singleLine = true, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                    if ((paidStr.toDoubleOrNull() ?: 0.0) > 0) {
+                        LedgerDateField("Payment date",paymentDate){paymentDate=it}
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            RadioButton(selected=paymentMode=="Cash",onClick={paymentMode="Cash"});Text("Cash")
+                            RadioButton(selected=paymentMode=="UPI",onClick={paymentMode="UPI"});Text("Online")
                         }
                     }
-                }
-
+                } else Text("Paid: ₹${existingEntry.paidAmount}. Use Paisa Jama to record a new payment.")
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes / Remarks") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
@@ -372,12 +385,13 @@ fun AddEditWorkDialog(
                                 village = village,
                                 mobileNumber = mobile,
                                 workType = workType,
-                                date = System.currentTimeMillis(),
+                                date = workDate,
                                 durationMinutes = totalMins,
                                 ratePerHour = rate,
                                 paidAmount = paid,
                                 paymentMode = paymentMode,
-                                notes = notes
+                                notes = notes,
+                                paymentDate = paymentDate
                             )
                         } else {
                             val totalBill = (totalMins / 60.0) * rate
@@ -387,6 +401,7 @@ fun AddEditWorkDialog(
                                 village = village.trim(),
                                 mobileNumber = mobile.trim(),
                                 workType = workType,
+                                date = workDate,
                                 durationMinutes = totalMins,
                                 ratePerHour = rate,
                                 totalBill = roundedBill,
@@ -399,7 +414,7 @@ fun AddEditWorkDialog(
                         onDismiss()
                     }
                 },
-                enabled = farmerName.isNotBlank() && rateValid,
+                enabled = farmerName.isNotBlank() && rateValid && (existingEntry != null || paidStr.toDoubleOrNull()?.let { it.isFinite() && it>=0 } == true) && hoursStr.toIntOrNull()?.let { it in 0..100000 } == true && minsStr.toIntOrNull()?.let { it in 0..59 } == true,
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
             ) {
                 Text(if (existingEntry == null) "Save Entry" else "Update Entry")
@@ -419,7 +434,7 @@ fun WhatsappShareDialog(entry: WorkEntryEntity, onDismiss: () -> Unit) {
     val hours = entry.durationMinutes / 60
     val mins = entry.durationMinutes % 60
     val bakaya = entry.totalBill - entry.paidAmount
-    val msg = "Tractor Book Bill:\nKisan: ${entry.farmerName} (${entry.village})\nWork: ${entry.workType}\nTime: ${hours}h ${mins}m\nTotal Bill: ₹${entry.totalBill}\nPaid: ₹${entry.paidAmount}\nBakaya: ₹$bakaya\nPayment Mode: ${entry.paymentMode}\nThank you!"
+    val msg = "Tractor Book Bill:\nKisan: ${entry.farmerName} (${entry.village})\nWork: ${entry.workType}\nTime: ${hours}h ${mins}m\nTotal Bill: ₹${entry.totalBill}\nPaid: ₹${entry.paidAmount}\nBakaya: ₹$bakaya\nLast payment mode: ${entry.paymentMode}\nThank you!"
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -468,6 +483,7 @@ fun WhatsappShareDialog(entry: WorkEntryEntity, onDismiss: () -> Unit) {
 fun RecordPaymentDialog(entry: WorkEntryEntity, viewModel: TractorViewModel, onDismiss: () -> Unit) {
     var amountStr by remember { mutableStateOf("${entry.totalBill - entry.paidAmount}") }
     var paymentMode by remember { mutableStateOf("Cash") }
+    var paymentDate by remember { mutableStateOf(System.currentTimeMillis()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -476,12 +492,13 @@ fun RecordPaymentDialog(entry: WorkEntryEntity, viewModel: TractorViewModel, onD
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Farmer: ${entry.farmerName} | Pending Bakaya: ₹${entry.totalBill - entry.paidAmount}")
                 OutlinedTextField(value = amountStr, onValueChange = { amountStr = it }, label = { Text("Amount Received (₹)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LedgerDateField("Payment date",paymentDate){paymentDate=it}
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Mode:")
                     RadioButton(selected = paymentMode == "Cash", onClick = { paymentMode = "Cash" })
                     Text("Cash")
                     RadioButton(selected = paymentMode == "UPI", onClick = { paymentMode = "UPI" })
-                    Text("UPI")
+                    Text("Online")
                 }
             }
         },
@@ -489,8 +506,8 @@ fun RecordPaymentDialog(entry: WorkEntryEntity, viewModel: TractorViewModel, onD
             Button(
                 onClick = {
                     val amt = amountStr.toDoubleOrNull() ?: 0.0
-                    if (amt > 0) {
-                        viewModel.recordPayment(entry, amt, paymentMode)
+                    if (amt.isFinite() && amt > 0) {
+                        viewModel.recordPayment(entry, amt, paymentMode,paymentDate)
                         onDismiss()
                     }
                 },

@@ -3,6 +3,8 @@ package com.example.ui.screens
 import android.app.DatePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,8 +52,11 @@ fun HomeScreen(viewModel: TractorViewModel) {
     val totalKamai = entries.sumOf { it.totalBill }
     val totalPaid = entries.sumOf { it.paidAmount }
     val totalBakaya = totalKamai - totalPaid
-    val totalCash = entries.filter { it.paymentMode == "Cash" }.sumOf { it.paidAmount }
-    val totalUpi = entries.filter { it.paymentMode == "UPI" }.sumOf { it.paidAmount }
+    val histories by viewModel.histories.collectAsState()
+    val diesel by viewModel.dieselExpenses.collectAsState()
+    val payments = histories.values.flatten()
+    val totalCash = payments.filter { it.mode == "Cash" }.sumOf { it.amount }
+    val totalUpi = payments.filter { it.mode == "UPI" }.sumOf { it.amount }
     val totalMinutes = entries.sumOf { it.durationMinutes }
     val totalHours = totalMinutes / 60
     val totalMinsRem = totalMinutes % 60
@@ -126,9 +131,9 @@ fun HomeScreen(viewModel: TractorViewModel) {
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SummaryCard(
-                        title = "Kul Mila (Cash + UPI)",
+                        title = "Kul Mila",
                         value = "₹${totalPaid}",
-                        subtitle = "Cash: ₹${totalCash} | UPI: ₹${totalUpi}",
+                        subtitle = "Cash: ₹${WorkRates.format(totalCash)} | Online: ₹${WorkRates.format(totalUpi)}" + if(kotlin.math.abs(totalPaid-totalCash-totalUpi)>0.005) " | Old: ₹${WorkRates.format(totalPaid-totalCash-totalUpi)}" else "",
                         icon = Icons.Default.AccountBalanceWallet,
                         iconTint = Color(0xFF16A34A),
                         modifier = Modifier.weight(1f)
@@ -145,6 +150,9 @@ fun HomeScreen(viewModel: TractorViewModel) {
             }
         }
 
+        item {
+            SummaryCard(title="Diesel खर्च",value="₹${WorkRates.format(diesel.sumOf { it.amount })}",subtitle="Hisab → Diesel खर्च",icon=Icons.Default.LocalGasStation,iconTint=HarvestYellow,modifier=Modifier.fillMaxWidth())
+        }
         // Live Timer Card
         item {
             Card(
@@ -357,6 +365,8 @@ fun SaveTimerDialog(
     var mobile by remember { mutableStateOf("") }
     var paidAmount by remember { mutableStateOf("0") }
     var paymentMode by remember { mutableStateOf("Cash") }
+    var workDate by remember { mutableStateOf(System.currentTimeMillis()) }
+    var paymentDate by remember { mutableStateOf(System.currentTimeMillis()) }
 
     val totalMinutes = ((elapsedSeconds + 59) / 60).toInt() // round up
     val calculatedBill = kotlin.math.round((totalMinutes / 60.0) * rate * 100.0) / 100.0
@@ -365,37 +375,40 @@ fun SaveTimerDialog(
         onDismissRequest = onDismiss,
         title = { Text("Save Timer Work to Hisab") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Duration: ${totalMinutes / 60}h ${totalMinutes % 60}m | Bill: ₹$calculatedBill", fontWeight = FontWeight.Bold, color = ForestGreen)
                 OutlinedTextField(value = farmerName, onValueChange = { farmerName = it }, label = { Text("Kisan Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = village, onValueChange = { village = it }, label = { Text("Village / Gaon") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LedgerDateField("Work date",workDate){workDate=it}
                 OutlinedTextField(value = paidAmount, onValueChange = { paidAmount = it }, label = { Text("Paid Amount (₹)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
+                if ((paidAmount.toDoubleOrNull() ?: 0.0)>0) LedgerDateField("Payment date",paymentDate){paymentDate=it}
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Mode:")
                     RadioButton(selected = paymentMode == "Cash", onClick = { paymentMode = "Cash" })
                     Text("Cash")
                     RadioButton(selected = paymentMode == "UPI", onClick = { paymentMode = "UPI" })
-                    Text("UPI")
+                    Text("Online")
                 }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    if (farmerName.isNotBlank()) {
+                    if (farmerName.isNotBlank() && paidAmount.toDoubleOrNull()?.let { it.isFinite() && it>=0 } == true) {
                         viewModel.addEntry(
                             farmerName = farmerName,
                             village = village,
                             mobileNumber = mobile,
                             workType = workType,
-                            date = System.currentTimeMillis(),
+                            date = workDate,
                             durationMinutes = totalMinutes,
                             ratePerHour = rate,
                             paidAmount = paidAmount.toDoubleOrNull() ?: 0.0,
                             paymentMode = paymentMode,
-                            notes = "Saved from Live Timer"
+                            notes = "Saved from Live Timer",
+                            paymentDate = paymentDate
                         )
                         viewModel.resetTimer()
                         onDismiss()

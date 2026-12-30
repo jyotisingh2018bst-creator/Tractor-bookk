@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.WorkEntryEntity
 import com.example.data.WorkRates
+import com.example.data.HisabInput
 import com.example.data.isCountedTrolley
 import com.example.data.quantityLabel
 import com.example.data.rateUnit
@@ -38,6 +39,7 @@ import java.util.*
 fun HisabScreen(viewModel: TractorViewModel) {
     val context = LocalContext.current
     val entries by viewModel.entries.collectAsState()
+    val pendingIds by viewModel.pendingIds.collectAsState()
     val histories by viewModel.histories.collectAsState()
     var ledgerPage by remember { mutableStateOf("") }
     var historyId by remember { mutableStateOf<Long?>(null) }
@@ -148,6 +150,7 @@ fun HisabScreen(viewModel: TractorViewModel) {
                 items(filteredEntries) { entry ->
                     WorkEntryCard(
                         entry = entry,
+                        pending = entry.id in pendingIds,
                         onRecordPayment = { paymentEntryTarget = entry },
                         onHistory = { historyId=entry.id; ledgerPage="payment" },
                         onEdit = { editingEntry = entry; showAddDialog = true },
@@ -163,6 +166,7 @@ fun HisabScreen(viewModel: TractorViewModel) {
         AddEditWorkDialog(
             viewModel = viewModel,
             existingEntry = editingEntry,
+            onSaved = { searchQuery=""; selectedFilter="All" },
             onDismiss = { showAddDialog = false; editingEntry = null }
         )
     }
@@ -190,7 +194,8 @@ fun WorkEntryCard(
     onHistory: () -> Unit = {},
     onEdit: () -> Unit,
     onShareWhatsApp: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    pending: Boolean = false
 ) {
     val bakaya = entry.totalBill - entry.paidAmount
     val hours = entry.durationMinutes / 60
@@ -225,6 +230,7 @@ fun WorkEntryCard(
                 }
             }
 
+            if(pending) Text("फोन में saved • Cloud sync बाकी",color=MaterialTheme.colorScheme.tertiary,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(top=6.dp))
             Spacer(modifier = Modifier.height(12.dp))
             Divider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
             Spacer(modifier = Modifier.height(12.dp))
@@ -261,6 +267,7 @@ fun WorkEntryCard(
                 if (bakaya > 0) {
                     OutlinedButton(
                         onClick = onRecordPayment,
+                        enabled = !pending,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = ForestGreen),
                         modifier = Modifier.height(36.dp)
                     ) {
@@ -272,7 +279,7 @@ fun WorkEntryCard(
                 }
 
                 IconButton(onClick = onHistory, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.History, contentDescription = "Payment history", tint = ForestGreen) }
-                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onEdit, enabled = !pending, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.Edit, contentDescription = "Edit Entry", tint = ForestGreen)
                 }
 
@@ -280,7 +287,7 @@ fun WorkEntryCard(
                     Icon(Icons.Default.Share, contentDescription = "Share WhatsApp", tint = Color(0xFF25D366))
                 }
 
-                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onDelete, enabled = !pending, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.Gray)
                 }
             }
@@ -292,6 +299,7 @@ fun WorkEntryCard(
 fun AddEditWorkDialog(
     viewModel: TractorViewModel,
     existingEntry: WorkEntryEntity?,
+    onSaved: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var farmerName by remember { mutableStateOf(existingEntry?.farmerName ?: "") }
@@ -315,15 +323,25 @@ fun AddEditWorkDialog(
     var notes by remember { mutableStateOf(existingEntry?.notes ?: "") }
     var expandedWork by remember { mutableStateOf(false) }
 
+    var formError by remember { mutableStateOf("") }
     val workTypes = WorkRates.types
-    val rateValid = rateStr.toDoubleOrNull()?.let(WorkRates::isValid) == true
-    val countValid = countStr.toIntOrNull()?.let(WorkRates::validCount) == true
-    val hoursValue = hoursStr.toIntOrNull()
-    val minutesValue = minsStr.toIntOrNull()
-    val quantityValid = if (countBilling) countValid else hoursValue != null && hoursValue in 0..100000 && minutesValue != null && minutesValue in 0..59
-    val selectedMinutes = if (countBilling) 0 else (hoursValue ?: 0)*60+(minutesValue ?: 0)
-    val selectedCount = if (countBilling) countStr.toIntOrNull() ?: 0 else 0
-    val previewBill = if (quantityValid && rateValid) WorkRates.bill(selectedMinutes,rateStr.toDouble(),selectedCount) else Double.NaN
+    val rateValue = HisabInput.amount(rateStr)
+    val paidValue = if(existingEntry != null) existingEntry.paidAmount else HisabInput.amount(paidStr,true)
+    val countValue = HisabInput.whole(countStr)
+    val minsValue = HisabInput.minutes(hoursStr,minsStr)
+    val rateValid = rateValue != null
+    val selectedCount = if(countBilling) countValue ?: 0 else 0
+    val selectedMinutes = if(countBilling) 0 else minsValue ?: 0
+    val quantityValid = if(countBilling) countValue?.let(WorkRates::validCount) == true else minsValue != null && (minsValue>0 || existingEntry?.durationMinutes==0)
+    val previewBill = if (quantityValid && rateValue!=null) WorkRates.bill(selectedMinutes,rateValue,selectedCount) else Double.NaN
+    fun validationError(): String? = when {
+        farmerName.isBlank() -> "किसान का नाम लिखें।"
+        !quantityValid -> if(countBilling) "ट्रॉली की सही संख्या लिखें (कम से कम 1)।" else "काम का समय लिखें (घंटे या मिनट)।"
+        rateValue==null -> "सही किराया रेट लिखें।"
+        paidValue==null -> "भुगतान की सही रकम लिखें, या खाली छोड़ें।"
+        !previewBill.isFinite() -> "बिल की रकम बहुत बड़ी या गलत है।"
+        else -> null
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -337,7 +355,7 @@ fun AddEditWorkDialog(
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 4.dp)
             ) {
-                OutlinedTextField(value = farmerName, onValueChange = { farmerName = it }, label = { Text("Kisan Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = farmerName, onValueChange = { farmerName = it }, label = { Text("Kisan Name *") }, isError = formError.isNotBlank() && farmerName.isBlank(), singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = village, onValueChange = { village = it }, label = { Text("Village / Gaon") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
@@ -367,22 +385,23 @@ fun AddEditWorkDialog(
                 if (countBilling) {
                     TrolleyCountField(countStr,{countStr=it},Modifier.fillMaxWidth())
                     OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text("Rate (₹/trolley)") }, singleLine = true, isError = !rateValid, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-                    if (previewBill.isFinite()) Text("${countStr} × ₹${WorkRates.format(rateStr.toDouble())} = ₹${WorkRates.format(previewBill)}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,color=ForestGreen)
+                    if (previewBill.isFinite()) Text("${countStr} × ₹${WorkRates.format(rateValue ?: 0.0)} = ₹${WorkRates.format(previewBill)}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,color=ForestGreen)
                 } else {
                     if (WorkRates.isTrolley(workType)) {
                         Text("पुराना hourly trolley record",style=MaterialTheme.typography.bodySmall)
                         OutlinedButton(onClick={countBilling=true;rateStr=WorkRates.format(viewModel.rateForWorkType("Trolley"))}) { Text("Use trolley count instead") }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = hoursStr, onValueChange = { hoursStr = it }, label = { Text("Hours") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = minsStr, onValueChange = { minsStr = it }, label = { Text("Mins") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = hoursStr, onValueChange = { hoursStr = it }, label = { Text("Hours") }, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = minsStr, onValueChange = { minsStr = it }, label = { Text("Mins") }, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text("Rate (₹/hr)") }, singleLine = true, isError = !rateValid, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                     }
                 }
 
+                if (!countBilling && previewBill.isFinite()) Text("Total Bill: ₹${WorkRates.format(previewBill)}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,color=ForestGreen)
                 if (existingEntry == null) {
-                    OutlinedTextField(value = paidStr, onValueChange = { paidStr = it }, label = { Text("Paid Amount (₹)") }, singleLine = true, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-                    if ((paidStr.toDoubleOrNull() ?: 0.0) > 0) {
+                    OutlinedTextField(value = paidStr, onValueChange = { paidStr = it }, label = { Text("Paid Amount (₹) · optional") }, isError = paidValue==null, singleLine = true, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                    if ((paidValue ?: 0.0) > 0) {
                         LedgerDateField("Payment date",paymentDate){paymentDate=it}
                         Row(verticalAlignment=Alignment.CenterVertically) {
                             RadioButton(selected=paymentMode=="Cash",onClick={paymentMode="Cash"});Text("Cash")
@@ -394,54 +413,27 @@ fun AddEditWorkDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    if (farmerName.isNotBlank()) {
-                        val totalMins = selectedMinutes
-                        val totalTrolleys = selectedCount
-                        val rate = rateStr.toDoubleOrNull() ?: return@Button
-                        val paid = paidStr.toDoubleOrNull() ?: 0.0
-
-                        if (existingEntry == null) {
-                            viewModel.addEntry(
-                                farmerName = farmerName,
-                                village = village,
-                                mobileNumber = mobile,
-                                workType = workType,
-                                date = workDate,
-                                durationMinutes = totalMins,
-                                ratePerHour = rate,
-                                paidAmount = paid,
-                                paymentMode = paymentMode,
-                                notes = notes,
-                                paymentDate = paymentDate,
-                                trolleyCount = totalTrolleys
-                            )
+            Column(horizontalAlignment=Alignment.End) {
+                if (formError.isNotBlank()) Text(formError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(bottom=6.dp))
+                Button(
+                    onClick = {
+                        val error = validationError()
+                        if(error!=null) { formError=error; return@Button }
+                        val rate = rateValue ?: return@Button
+                        val paid = paidValue ?: return@Button
+                        val saved = if(existingEntry == null) {
+                            viewModel.addEntry(farmerName=farmerName,village=village,mobileNumber=mobile,
+                                workType=workType,date=workDate,durationMinutes=selectedMinutes,ratePerHour=rate,
+                                paidAmount=paid,paymentMode=paymentMode,notes=notes,paymentDate=paymentDate,trolleyCount=selectedCount)
                         } else {
-                            val roundedBill = WorkRates.bill(totalMins,rate,totalTrolleys)
-                            val updated = existingEntry.copy(
-                                farmerName = farmerName.trim(),
-                                village = village.trim(),
-                                mobileNumber = mobile.trim(),
-                                workType = workType,
-                                date = workDate,
-                                durationMinutes = totalMins,
-                                ratePerHour = rate,
-                                totalBill = roundedBill,
-                                trolleyCount = totalTrolleys,
-                                paidAmount = paid,
-                                paymentMode = paymentMode,
-                                notes = notes
-                            )
-                            viewModel.updateEntry(updated)
+                            viewModel.updateEntry(existingEntry.copy(farmerName=farmerName.trim(),village=village.trim(),mobileNumber=mobile.trim(),
+                                workType=workType,date=workDate,durationMinutes=selectedMinutes,ratePerHour=rate,totalBill=previewBill,
+                                trolleyCount=selectedCount,notes=notes))
                         }
-                        onDismiss()
-                    }
-                },
-                enabled = farmerName.isNotBlank() && rateValid && (existingEntry != null || paidStr.toDoubleOrNull()?.let { it.isFinite() && it>=0 } == true) && quantityValid && previewBill.isFinite(),
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
-            ) {
-                Text(if (existingEntry == null) "Save Entry" else "Update Entry")
+                        if(saved) { onSaved(); onDismiss() } else formError=viewModel.message.value.ifBlank { "हिसाब save नहीं हुआ। दोबारा कोशिश करें।" }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                ) { Text(if(existingEntry==null) "Save Entry" else "Update Entry") }
             }
         },
         dismissButton = {

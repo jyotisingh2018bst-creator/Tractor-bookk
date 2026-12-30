@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.WorkEntryEntity
 import com.example.data.WorkRates
+import com.example.data.HisabInput
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import com.example.ui.theme.ForestGreen
@@ -391,6 +392,8 @@ fun SaveTimerDialog(
     var workDate by remember { mutableStateOf(System.currentTimeMillis()) }
     var paymentDate by remember { mutableStateOf(System.currentTimeMillis()) }
 
+    var formError by remember { mutableStateOf("") }
+    val paidValue = HisabInput.amount(paidAmount,true)
     val counted = trolleyCount > 0
     val totalMinutes = if (counted) 0 else ((elapsedSeconds + 59) / 60).toInt() // round up
     val calculatedBill = WorkRates.bill(totalMinutes,rate,trolleyCount)
@@ -405,9 +408,9 @@ fun SaveTimerDialog(
                 OutlinedTextField(value = village, onValueChange = { village = it }, label = { Text("Village / Gaon") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 LedgerDateField("Work date",workDate){workDate=it}
-                OutlinedTextField(value = paidAmount, onValueChange = { paidAmount = it }, label = { Text("Paid Amount (₹)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = paidAmount, onValueChange = { paidAmount = it }, label = { Text("Paid Amount (₹) · optional") }, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal), isError=paidValue==null, singleLine = true, modifier = Modifier.fillMaxWidth())
 
-                if ((paidAmount.toDoubleOrNull() ?: 0.0)>0) LedgerDateField("Payment date",paymentDate){paymentDate=it}
+                if ((paidValue ?: 0.0)>0) LedgerDateField("Payment date",paymentDate){paymentDate=it}
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Mode:")
                     RadioButton(selected = paymentMode == "Cash", onClick = { paymentMode = "Cash" })
@@ -418,30 +421,20 @@ fun SaveTimerDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    if (farmerName.isNotBlank() && paidAmount.toDoubleOrNull()?.let { it.isFinite() && it>=0 } == true) {
-                        viewModel.addEntry(
-                            farmerName = farmerName,
-                            village = village,
-                            mobileNumber = mobile,
-                            workType = workType,
-                            date = workDate,
-                            durationMinutes = totalMinutes,
-                            ratePerHour = rate,
-                            paidAmount = paidAmount.toDoubleOrNull() ?: 0.0,
-                            paymentMode = paymentMode,
-                            notes = if(counted) "Saved from Trolley Count" else "Saved from Live Timer",
-                            paymentDate = paymentDate,
-                            trolleyCount = trolleyCount
-                        )
-                        viewModel.resetTimer()
-                        onDismiss()
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
-            ) {
-                Text("Save Entry")
+            Column(horizontalAlignment=Alignment.End) {
+                if(formError.isNotBlank()) Text(formError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(bottom=6.dp))
+                Button(onClick={
+                    if(farmerName.isBlank()) { formError="किसान का नाम लिखें।"; return@Button }
+                    val paid = paidValue
+                    if(paid==null) { formError="भुगतान की सही रकम लिखें, या खाली छोड़ें।"; return@Button }
+                    if(!calculatedBill.isFinite() || (counted && !WorkRates.validCount(trolleyCount)) || (!counted && totalMinutes<=0)) { formError="काम की सही संख्या, समय और रेट जांचें।"; return@Button }
+                    if(viewModel.addEntry(farmerName=farmerName,village=village,mobileNumber=mobile,
+                        workType=workType,date=workDate,durationMinutes=totalMinutes,ratePerHour=rate,
+                        paidAmount=paid,paymentMode=paymentMode,notes=if(counted) "Saved from Trolley Count" else "Saved from Live Timer",
+                        paymentDate=paymentDate,trolleyCount=trolleyCount)) {
+                        viewModel.resetTimer(); onDismiss()
+                    } else formError=viewModel.message.value.ifBlank { "हिसाब save नहीं हुआ। दोबारा कोशिश करें।" }
+                },colors=ButtonDefaults.buttonColors(containerColor=ForestGreen)) { Text("Save Entry") }
             }
         },
         dismissButton = {

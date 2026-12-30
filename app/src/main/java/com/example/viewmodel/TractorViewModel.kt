@@ -17,6 +17,7 @@ import com.example.data.WorkEntryEntity
 import com.example.data.WorkRates
 import com.example.data.PaymentEvent
 import com.example.data.DieselExpense
+import com.example.data.PendingHisabStore
 import com.google.android.gms.tasks.Task
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -37,6 +38,14 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     private val app = application
     private val legacy = TractorRepository(app)
     private val cloud = FirestoreSyncManager()
+    private val pendingStore = PendingHisabStore(app)
+    private var pendingDrafts = emptyList<PendingHisabStore.Draft>()
+    private var serverEntries = emptyList<WorkEntryEntity>()
+    private var serverHistories = emptyMap<Long,List<PaymentEvent>>()
+    private var pendingSyncJob: Job? = null
+    private var pendingError = false
+    private val _pendingIds = MutableStateFlow<Set<Long>>(emptySet())
+    val pendingIds = _pendingIds.asStateFlow()
     private var config: CloudConfig.Config? = null
     private var auth: FirebaseAuth? = null
     private var authListener: FirebaseAuth.AuthStateListener? = null
@@ -198,6 +207,8 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     }
     private fun switchAccount(u: FirebaseUser?, force: Boolean = false) {
         if (!force && u?.uid == activeUid && u != null) { _user.value = u; return }
+        pendingSyncJob?.cancel(); pendingSyncJob = null; pendingError = false
+        pendingDrafts = emptyList(); serverEntries = emptyList(); serverHistories = emptyMap(); _pendingIds.value = emptySet()
         entriesListener?.remove(); settingsListener?.remove(); dieselListener?.remove()
         entriesListener = null; settingsListener = null; dieselListener = null
         _histories.value = emptyMap(); _dieselExpenses.value = emptyList(); dieselCached = true; dieselPending = false
@@ -209,16 +220,19 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         _isUnlocked.value = false; resetTimer(); _timerWorkType.value = "Rotavator"; timerRateEdited = false; _timerRate.value = rateForWorkType(_timerWorkType.value)
         if (u == null) { _status.value = "Waiting for login"; return }
         val uid = u.uid
+        pendingDrafts = pendingStore.load(uid)
+        publishLedger()
         _status.value = "Connecting to cloud…"
         val err: (Exception) -> Unit = { e ->
-            if (activeUid == uid) { failed = true; _status.value = "Sync error"; _message.value = e.localizedMessage ?: "Cannot read cloud records" }
+            if (activeUid == uid) { failed = true; refreshStatus(); _message.value = e.localizedMessage ?: "Cannot read cloud records" }
         }
         entriesListener = cloud.observeEntries(uid, { snapshot ->
             if (activeUid == uid) {
-                _entries.value = snapshot.entries
-                _histories.value = snapshot.histories
+                serverEntries = snapshot.entries
+                serverHistories = snapshot.histories
+                publishLedger()
                 recordsCached = snapshot.cached; recordsPending = snapshot.pending
-                recordsReady = !snapshot.cached || snapshot.entries.isNotEmpty() || prefs.getBoolean("$uid:restored",false)
+                recordsReady = !snapshot.cached || snapshot.entries.isNotEmpty() || pendingDrafts.isNotEmpty() || prefs.getBoolean("$uid:restored",false)
                 refreshStatus()
             }
         }, err)
@@ -235,10 +249,49 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
                 refreshStatus()
             }
         }, err)
+        ensurePendingSync(uid)
+    }
+    private fun publishLedger() {
+        val ids = serverEntries.map { it.id }.toSet()
+        val unsynced = pendingDrafts.filter { it.entry.id !in ids }
+        _entries.value = (serverEntries + unsynced.map { it.entry }).sortedWith(compareByDescending<WorkEntryEntity> { it.date }.thenByDescending { it.timestamp })
+        _histories.value = serverHistories + unsynced.associate { it.entry.id to it.payments }
+        _pendingIds.value = pendingDrafts.map { it.entry.id }.toSet()
+    }
+    private fun ensurePendingSync(uid: String) {
+        if (pendingSyncJob?.isActive == true || activeUid != uid || pendingDrafts.isEmpty()) return
+        pendingSyncJob = viewModelScope.launch {
+            while (activeUid == uid && pendingDrafts.isNotEmpty()) {
+                val draft = pendingDrafts.first()
+                try {
+                    cloud.createIfMissing(uid,draft.entry,draft.payments)
+                    if (activeUid != uid) return@launch
+                    if (!pendingStore.remove(uid,draft.entry.id)) {
+                        pendingError = true; refreshStatus(); delay(20000); continue
+                    }
+                    // Keep the confirmed record visible until the snapshot arrives.
+                    if (serverEntries.none { it.id == draft.entry.id }) {
+                        serverEntries = serverEntries + draft.entry
+                        serverHistories = serverHistories + (draft.entry.id to draft.payments)
+                    }
+                    pendingDrafts = pendingDrafts.filter { it.entry.id != draft.entry.id }
+                    pendingError = false
+                    publishLedger(); refreshStatus()
+                    if (pendingDrafts.isEmpty()) _message.value = "Hisab saved and synced."
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    if (activeUid != uid) return@launch
+                    pendingError = true; refreshStatus()
+                    _message.value = "Hisab phone में सुरक्षित है। Cloud sync बाकी: ${e.localizedMessage ?: "Check internet"}"
+                    delay(20000)
+                }
+            }
+        }
     }
     private fun refreshStatus() {
         _dataReady.value = recordsReady && profileReady
         _status.value = when {
+            pendingDrafts.isNotEmpty() -> if (pendingError) "${pendingDrafts.size} hisab saved on phone • sync pending" else "${pendingDrafts.size} hisab saved on phone • syncing"
             failed -> "Sync error"
             recordsPending || profilePending || dieselPending -> "Pending cloud sync"
             recordsCached || profileCached || dieselCached -> "Offline / local cache"
@@ -255,11 +308,12 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     fun manualSyncCloud() {
         val uid = activeUid ?: return
         if (_busy.value) return
+        ensurePendingSync(uid)
         viewModelScope.launch {
             _busy.value = true; _status.value = "Syncing…"
             try {
                 withTimeout(12000) { cloud.verifySync(uid) }
-                if (failed || !_dataReady.value) switchAccount(_user.value, true) else { failed = false; refreshStatus() }; _message.value = "Cloud connection verified."
+                if (failed || !_dataReady.value) switchAccount(_user.value, true) else { failed = false; refreshStatus() }; _message.value = if (pendingDrafts.isNotEmpty()) "Hisab phone में सुरक्षित है। Cloud sync अभी बाकी है।" else "Cloud connection verified."
             } catch (e: TimeoutCancellationException) {
                 _status.value = "Pending / offline"; _message.value = "Cloud has not confirmed sync yet. Keep this app installed."
             } catch (e: CancellationException) { throw e }
@@ -270,6 +324,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     fun logout(activity: Activity) {
         val uid = activeUid ?: return
         if (_busy.value) return
+        if (pendingDrafts.isNotEmpty()) { ensurePendingSync(uid); _message.value = "पहले बाकी हिसाब Cloud में sync होने दें।"; return }
         viewModelScope.launch {
             _busy.value = true
             try {
@@ -331,25 +386,36 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     fun pauseTimer() { _isTimerRunning.value = false; timerJob?.cancel() }
     fun resetTimer() { pauseTimer(); _timerSeconds.value = 0; _timerTrolleyCount.value = 1 }
     private fun newId(): Long = (SecureRandom().nextLong() and Long.MAX_VALUE).coerceAtLeast(1)
-    fun addEntry(farmerName: String,village: String,mobileNumber: String,workType: String,date: Long,durationMinutes: Int,ratePerHour: Double,paidAmount: Double,paymentMode: String,notes: String,paymentDate: Long = date,trolleyCount: Int = 0) {
-        val uid = activeUid ?: return
-        if (farmerName.isBlank() || durationMinutes < 0 || !ratePerHour.isFinite() || ratePerHour < 0 || !paidAmount.isFinite() || paidAmount < 0 || (if (WorkRates.isTrolley(workType)) !WorkRates.validCount(trolleyCount) else trolleyCount != 0)) { _message.value = "Invalid work record."; return }
+    fun addEntry(farmerName: String,village: String,mobileNumber: String,workType: String,date: Long,durationMinutes: Int,ratePerHour: Double,paidAmount: Double,paymentMode: String,notes: String,paymentDate: Long = date,trolleyCount: Int = 0): Boolean {
+        val uid = activeUid ?: run { _message.value = "Google login required."; return false }
+        if (farmerName.isBlank() || durationMinutes < 0 || !ratePerHour.isFinite() || ratePerHour < 0 || !paidAmount.isFinite() || paidAmount < 0 || (if (WorkRates.isTrolley(workType)) !WorkRates.validCount(trolleyCount) else trolleyCount != 0 || durationMinutes <= 0)) { _message.value = "किसान का नाम, समय/ट्रॉली संख्या, रेट और भुगतान जांचें।"; return false }
         val bill = WorkRates.bill(durationMinutes,ratePerHour,trolleyCount)
-        if (!bill.isFinite()) { _message.value = "Invalid bill amount."; return }
+        if (!bill.isFinite()) { _message.value = "Invalid bill amount."; return false }
         val e = WorkEntryEntity(newId(),farmerName.trim(),village.trim(),mobileNumber.trim(),workType,date,if(trolleyCount>0) 0 else durationMinutes,ratePerHour,bill,paidAmount,paymentMode,notes,trolleyCount=trolleyCount)
-        observeWrite(uid, cloud.upload(uid,e,if (paidAmount > 0) listOf(PaymentEvent.create(paidAmount,paymentMode,paymentDate)) else emptyList()))
+        val draft = PendingHisabStore.Draft(e,if (paidAmount > 0) listOf(PaymentEvent.create(paidAmount,paymentMode,paymentDate)) else emptyList())
+        try {
+            if (!pendingStore.put(uid,draft)) { _message.value = "फोन में हिसाब save नहीं हुआ। Storage जांचें।"; return false }
+        } catch (e: Exception) { _message.value = "हिसाब save नहीं हुआ: ${e.localizedMessage}"; return false }
+        pendingDrafts = pendingDrafts + draft
+        publishLedger(); refreshStatus()
+        _message.value = "हिसाब फोन में save हो गया। Cloud sync जारी है।"
+        ensurePendingSync(uid)
+        return true
     }
-    fun updateEntry(entry: WorkEntryEntity) {
-        val uid = activeUid ?: return
-        if (!valid(entry)) { _message.value = "Invalid record."; return }
-        observeWrite(uid,cloud.updateDetails(uid,entry))
+    fun updateEntry(entry: WorkEntryEntity): Boolean {
+        val uid = activeUid ?: return false
+        if (entry.id in _pendingIds.value) { _message.value = "पहले इस हिसाब का Cloud sync पूरा होने दें।"; return false }
+        if (!valid(entry)) { _message.value = "Invalid record."; return false }
+        return try { observeWrite(uid,cloud.updateDetails(uid,entry)); true } catch (e: Exception) { _message.value = "Update failed: ${e.localizedMessage}"; false }
     }
     fun deleteEntry(entry: WorkEntryEntity) {
         val uid = activeUid ?: return
+        if (entry.id in _pendingIds.value) { _message.value = "पहले इस हिसाब का Cloud sync पूरा होने दें।"; return }
         observeWrite(uid,cloud.delete(uid,entry.id))
     }
     fun recordPayment(entry: WorkEntryEntity, additionalPaid: Double, mode: String, date: Long = System.currentTimeMillis()) {
         val uid = activeUid ?: return
+        if (entry.id in _pendingIds.value) { _message.value = "पहले इस हिसाब का Cloud sync पूरा होने दें।"; return }
         if (!additionalPaid.isFinite() || additionalPaid <= 0) { _message.value = "Invalid payment amount."; return }
         observeWrite(uid, cloud.addPayment(uid,entry.id,PaymentEvent.create(additionalPaid,mode,date)))
     }
@@ -441,5 +507,5 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
             .onFailure { _message.value = it.message ?: "Invalid Firebase configuration" }
     }
 
-    override fun onCleared() { entriesListener?.remove(); settingsListener?.remove(); dieselListener?.remove(); authListener?.let { auth?.removeAuthStateListener(it) }; super.onCleared() }
+    override fun onCleared() { pendingSyncJob?.cancel(); entriesListener?.remove(); settingsListener?.remove(); dieselListener?.remove(); authListener?.let { auth?.removeAuthStateListener(it) }; super.onCleared() }
 }

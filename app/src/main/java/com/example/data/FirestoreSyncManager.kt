@@ -46,6 +46,17 @@ class FirestoreSyncManager {
         }
     }
     fun upload(uid: String, e: WorkEntryEntity, payments: List<PaymentEvent>): Task<Void> { validUser(uid); return records(uid).document(e.id.toString()).set(e.toMap() + ("payments" to payments.map { it.toMap() })) }
+    // Unlike an unconditional set, a retry cannot overwrite a record already
+    // created on the server (including later payment changes from another phone).
+    suspend fun createIfMissing(uid: String, e: WorkEntryEntity, payments: List<PaymentEvent>) {
+        validUser(uid)
+        val ref = records(uid).document(e.id.toString())
+        db.runTransaction { tx ->
+            val existing = tx.get(ref)
+            if (!existing.exists()) tx.set(ref,e.toMap()+("payments" to payments.map { it.toMap() }))
+            null
+        }.await()
+    }
     fun updateDetails(uid: String, e: WorkEntryEntity): Task<Void> { validUser(uid); return records(uid).document(e.id.toString()).update(e.toMap() - setOf("paidAmount","paymentMode")) }
     fun observeDiesel(uid: String, accept: (List<DieselExpense>,Boolean,Boolean) -> Unit, error: (Exception) -> Unit): ListenerRegistration {
         validUser(uid)

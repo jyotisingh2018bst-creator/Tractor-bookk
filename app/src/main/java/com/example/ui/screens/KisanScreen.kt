@@ -294,6 +294,8 @@ fun FarmerKhataDetailScreen(
     val contact = FarmerDirectory.contactFor(summary.entries)
     var showAddHisab by rememberSaveable { mutableStateOf(false) }
     var showPayment by rememberSaveable { mutableStateOf(false) }
+    var editingWorkId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editingReceipt by remember { mutableStateOf<FarmerPayments.Receipt?>(null) }
     val histories by viewModel.histories.collectAsState()
     val pendingIds by viewModel.pendingIds.collectAsState()
     val pendingPayments by viewModel.farmerPaymentPending.collectAsState()
@@ -302,7 +304,7 @@ fun FarmerKhataDetailScreen(
     val due=FarmerPayments.due(summary.entries) ?: 0L
     val receipts=remember(summary.entries,histories){FarmerPayments.receipts(summary.entries,histories)}
     val oldPaid=summary.totalPaid-receipts.sumOf { it.amount }
-    BackHandler(enabled = !showAddHisab && !showPayment, onBack = onBack)
+    BackHandler(enabled = !showAddHisab && !showPayment && editingWorkId==null && editingReceipt==null, onBack = onBack)
     val hours = summary.totalMinutes / 60
     val mins = summary.totalMinutes % 60
     val workBreakdown = summary.entries.groupBy { it.workType }
@@ -444,7 +446,9 @@ fun FarmerKhataDetailScreen(
             item {
                 Text(L("Payment History • मिला हुआ पैसा"),fontWeight=FontWeight.Bold,fontSize=16.sp)
             }
-            items(receipts,key={ "receipt:" + it.key }) { receipt -> FarmerReceiptCard(receipt) }
+            items(receipts,key={ "receipt:" + it.key }) { receipt ->
+                FarmerReceiptCard(receipt,onEdit={ editingReceipt=receipt },editEnabled=!pendingHisab && !waitingPayment)
+            }
             if(kotlin.math.abs(oldPaid)>0.005) item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
@@ -511,12 +515,33 @@ fun FarmerKhataDetailScreen(
                             Text("Bill: ₹${entry.totalBill} | Paid: ₹${entry.paidAmount}", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             Text(if (eBakaya > 0) "Due: ₹$eBakaya" else "Paid", fontSize = 12.sp, color = if (eBakaya > 0) Color.Red else Color(0xFF16A34A), fontWeight = FontWeight.Bold)
                         }
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick={ editingWorkId=entry.id },
+                            enabled=entry.id !in pendingIds && !waitingPayment,
+                            modifier=Modifier.align(Alignment.End)
+                        ) {
+                            Icon(Icons.Default.Edit,null,Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(L("Edit entry"))
+                        }
                     }
                 }
             }
         }
     }
     if (showPayment) FarmerPaymentDialog(summary,viewModel,onDismiss={showPayment=false})
+    editingReceipt?.let { receipt ->
+        EditFarmerPaymentDialog(receipt,summary,viewModel,onDismiss={ editingReceipt=null })
+    }
+    summary.entries.firstOrNull { it.id==editingWorkId }?.let { entry ->
+        key(entry.id) {
+            AddEditWorkDialog(viewModel=viewModel,existingEntry=entry,onDismiss={editingWorkId=null})
+        }
+    }
+    LaunchedEffect(editingWorkId,summary.entries) {
+        if(editingWorkId!=null && summary.entries.none { it.id==editingWorkId }) editingWorkId=null
+    }
     if (showAddHisab && contact != null) {
         AddEditWorkDialog(
             viewModel = viewModel,

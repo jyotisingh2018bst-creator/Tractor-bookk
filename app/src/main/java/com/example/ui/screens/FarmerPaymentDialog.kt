@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.FarmerPayments
+import com.example.data.PaymentCorrections
+import kotlinx.coroutines.launch
 import com.example.viewmodel.TractorViewModel
 
 @Composable
@@ -92,7 +94,7 @@ fun FarmerPaymentDialog(summary: FarmerSummary,viewModel: TractorViewModel,onDis
 }
 
 @Composable
-fun FarmerReceiptCard(receipt: FarmerPayments.Receipt,showFarmer: Boolean = false) {
+fun FarmerReceiptCard(receipt: FarmerPayments.Receipt,showFarmer: Boolean = false,onEdit: (() -> Unit)? = null,editEnabled: Boolean = true) {
     Card(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             Icon(if(receipt.mode=="UPI") Icons.Default.PhoneAndroid else Icons.Default.Payments,null,tint=MaterialTheme.colorScheme.primary)
@@ -101,7 +103,69 @@ fun FarmerReceiptCard(receipt: FarmerPayments.Receipt,showFarmer: Boolean = fals
                 Text("${ledgerDate(receipt.date)} • ${L(if(receipt.mode=="UPI") "Online / UPI" else "Cash")}",fontWeight=FontWeight.Medium)
                 Text(receipt.workLabel,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(FarmerPayments.money(receipt.amount),fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
+            Column(horizontalAlignment=Alignment.End) {
+                Text(FarmerPayments.money(receipt.amount),fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
+                if(onEdit!=null) TextButton(onClick=onEdit,enabled=editEnabled) {
+                    Icon(Icons.Default.Edit,null,Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(L("Edit payment"))
+                }
+            }
         }
     }
+}
+
+@Composable
+fun EditFarmerPaymentDialog(receipt: FarmerPayments.Receipt, summary: FarmerSummary,
+    viewModel: TractorViewModel, onDismiss: () -> Unit) {
+    val original = PaymentCorrections.originalPaise(receipt) ?: return
+    var amount by rememberSaveable(receipt.key) { mutableStateOf(FarmerPayments.format(original)) }
+    var date by rememberSaveable(receipt.key) { mutableStateOf(receipt.date) }
+    var mode by rememberSaveable(receipt.key) { mutableStateOf(receipt.mode) }
+    var error by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val paise = FarmerPayments.inputPaise(amount)
+    val grouped = receipt.parts.firstOrNull()?.event?.receiptId != null
+    val due = FarmerPayments.due(summary.entries) ?: 0L
+    val validIncrease = paise==null || !grouped || paise<=original || paise-original<=due
+    val newDue = paise?.let { (summary.totalBill-summary.totalPaid + (original-it)/100.0) }
+    AlertDialog(
+        onDismissRequest={if(!saving) onDismiss()},
+        title={Text(L("Edit payment"))},
+        text={
+            Column(Modifier.fillMaxWidth().heightIn(max=450.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                Text(receipt.farmerName,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
+                if(receipt.village.isNotBlank()) Text(receipt.village)
+                Text("${L("Paid")}: ₹${FarmerPayments.format(original)}",style=MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(value=amount,onValueChange={amount=it;error=""},label={Text(L("Received amount (₹)"))},
+                    keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true,
+                    modifier=Modifier.fillMaxWidth(),enabled=!saving,isError=paise==null || !validIncrease)
+                if(!validIncrease) Text("रकम बढ़ाकर कुल बकाया से अधिक नहीं कर सकते।",color=MaterialTheme.colorScheme.error)
+                LedgerDateField("Payment date",date){if(!saving) date=it}
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    RadioButton(selected=mode=="Cash",onClick={mode="Cash"},enabled=!saving); Text(L("Cash"))
+                    RadioButton(selected=mode=="UPI",onClick={mode="UPI"},enabled=!saving); Text(L("Online"))
+                }
+                if(newDue!=null && newDue.isFinite() && validIncrease) {
+                    val dueLabel = if(newDue>=0) L("Pending due") else L("Advance")
+                    Text("$dueLabel: ${FarmerPayments.money(kotlin.math.abs(newDue))}",fontWeight=FontWeight.SemiBold)
+                }
+                Text(L("Needs internet to update payment"),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                if(saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton={Button(enabled=!saving && paise!=null && validIncrease,onClick={
+            val corrected=paise ?: return@Button
+            saving=true; error=""
+            scope.launch {
+                val failure=viewModel.editFarmerPayment(receipt,corrected,mode,date)
+                saving=false
+                if(failure==null) onDismiss() else error=failure
+            }
+        }) { Text(L("Save payment")) }},
+        dismissButton={TextButton(onClick=onDismiss,enabled=!saving){Text(L("Cancel"))}}
+    )
 }

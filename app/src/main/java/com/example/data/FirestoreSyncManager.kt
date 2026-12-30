@@ -85,6 +85,43 @@ class FirestoreSyncManager {
         }
         return batch.commit()
     }
+    /** Read current server state before replacing a receipt. Transactions retry
+     * on concurrent writes, so later payments are never silently overwritten. */
+    suspend fun correctPayment(uid: String, receipt: FarmerPayments.Receipt, receivedPaise: Long,
+        mode: String, date: Long, candidateIds: Set<Long>, revision: String) {
+        validUser(uid)
+        val ids = (receipt.parts.map { it.entryId } + candidateIds).distinct()
+        require(ids.isNotEmpty())
+        db.runTransaction { tx ->
+            val snapshots = ids.map { id -> id to tx.get(records(uid).document(id.toString())) }
+                .filter { it.second.exists() }
+            val entries = snapshots.map { (_,doc) -> doc.toEntry() }
+            val originals = snapshots.associate { (id,doc) ->
+                val raw = doc.get("payments")
+                val maps = if (raw == null) emptyList() else (raw as? List<*>)?.map {
+                    @Suppress("UNCHECKED_CAST")
+                    (it as? Map<String,Any>) ?: error("Invalid payment history")
+                } ?: error("Invalid payment history")
+                id to maps
+            }
+            val histories = originals.mapValues { (_,maps) -> maps.map { PaymentEvent.parse(it) ?: error("Invalid payment history") } }
+            val changes = PaymentCorrections.plan(entries,histories,receipt,receivedPaise,mode,date,revision)
+                ?: error("Payment changed or amount is invalid. Reopen the payment and retry.")
+            for(change in changes) {
+                val previous = originals[change.entryId].orEmpty().associateBy { it["id"] }
+                // Preserve any additional metadata on unrelated history events.
+                val maps = change.payments.map { event ->
+                    val old = previous[event.id]
+                    if (old != null && PaymentEvent.parse(old)==event) old
+                    else (old.orEmpty() - setOf("receiptId","revision")) + event.toMap()
+                }
+                tx.update(records(uid).document(change.entryId.toString()),mapOf(
+                    "paidAmount" to change.paidPaise/100.0,"paymentMode" to change.mode,"payments" to maps
+                ))
+            }
+            null
+        }.await()
+    }
     fun saveProfile(uid: String, data: Map<String, Any>): Task<Void> { validUser(uid); return profile(uid).set(data, SetOptions.merge()) }
     suspend fun verifySync(uid: String) {
         validUser(uid)

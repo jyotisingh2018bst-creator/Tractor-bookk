@@ -7,6 +7,7 @@ import java.math.RoundingMode
 object FarmerPayments {
     const val MAX_ALLOCATIONS = 400
     data class Allocation(val entryId: Long, val paise: Long)
+    data class Part(val entryId: Long, val event: PaymentEvent)
     data class Receipt(
         val key: String,
         val farmerName: String,
@@ -15,7 +16,8 @@ object FarmerPayments {
         val mode: String,
         val amount: Double,
         val entryCount: Int,
-        val workLabel: String
+        val workLabel: String,
+        val parts: List<Part> = emptyList()
     )
 
     fun paise(value: Double): Long? = runCatching {
@@ -65,7 +67,8 @@ object FarmerPayments {
                     key=key.third + ":" + parts.first().first.id,
                     farmerName=key.first,village=key.second,date=event.date,mode=event.mode,
                     amount=parts.sumOf { it.second.amount },entryCount=count,
-                    workLabel=if(count>1) "$count हिसाबों में जमा" else parts.first().first.workType
+                    workLabel=if(count>1) "$count हिसाबों में जमा" else parts.first().first.workType,
+                    parts=parts.map { (entry,payment) -> Part(entry.id,payment) }
                 )
             }.sortedWith(compareByDescending<Receipt> { it.date }.thenBy { it.key })
 }

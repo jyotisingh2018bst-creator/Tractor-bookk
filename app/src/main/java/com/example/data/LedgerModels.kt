@@ -2,8 +2,8 @@ package com.example.data
 
 import java.util.UUID
 
-data class PaymentEvent(val id: String, val amount: Double, val mode: String, val date: Long, val receiptId: String? = null) {
-    fun toMap(): Map<String, Any> = mapOf("id" to id, "amount" to amount, "mode" to mode, "date" to date) + (receiptId?.let { mapOf("receiptId" to it) } ?: emptyMap())
+data class PaymentEvent(val id: String, val amount: Double, val mode: String, val date: Long, val receiptId: String? = null, val revision: String? = null) {
+    fun toMap(): Map<String, Any> = mapOf("id" to id, "amount" to amount, "mode" to mode, "date" to date) + (receiptId?.let { mapOf("receiptId" to it) } ?: emptyMap()) + (revision?.let { mapOf("revision" to it) } ?: emptyMap())
     companion object {
         fun create(amount: Double, mode: String, date: Long, receiptId: String? = null) = PaymentEvent(UUID.randomUUID().toString(), amount, mode, date, receiptId)
         fun parse(data: Map<*, *>): PaymentEvent? {
@@ -11,7 +11,7 @@ data class PaymentEvent(val id: String, val amount: Double, val mode: String, va
             val amount = (data["amount"] as? Number)?.toDouble() ?: return null
             val mode = data["mode"] as? String ?: return null
             val date = (data["date"] as? Number)?.toLong() ?: return null
-            return if (id.isNotBlank() && amount.isFinite() && amount > 0 && mode in listOf("Cash","UPI") && date > 0) PaymentEvent(id, amount, mode, date, (data["receiptId"] as? String)?.takeIf { it.isNotBlank() }) else null
+            return if (id.isNotBlank() && amount.isFinite() && amount > 0 && mode in listOf("Cash","UPI") && date > 0) PaymentEvent(id, amount, mode, date, (data["receiptId"] as? String)?.takeIf { it.isNotBlank() }, (data["revision"] as? String)?.takeIf { it.isNotBlank() }) else null
         }
     }
 }

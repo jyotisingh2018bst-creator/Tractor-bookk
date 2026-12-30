@@ -18,6 +18,7 @@ import com.example.data.AppLanguages
 import com.example.data.WorkRates
 import com.example.data.PaymentEvent
 import com.example.data.FarmerPayments
+import com.example.data.PaymentCorrections
 import com.example.data.DieselExpense
 import com.example.data.PendingHisabStore
 import com.example.data.FieldEvidence
@@ -479,6 +480,26 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
                 .addOnFailureListener { release() }
             true
         } catch(e: Exception) { release(); reportMessage("भुगतान दर्ज नहीं हुआ: ${e.localizedMessage}"); false }
+    }
+
+    suspend fun editFarmerPayment(receipt: FarmerPayments.Receipt, receivedPaise: Long, mode: String, date: Long): String? {
+        val uid = activeUid ?: return "Google login required."
+        val key = receipt.farmerName to receipt.village
+        val farmerEntries = _entries.value.filter { it.farmerName.trim()==key.first && it.village.trim()==key.second }
+        if (farmerEntries.any { it.id in _pendingIds.value } || key in _farmerPaymentPending.value)
+            return "पहले इस किसान के हिसाब और भुगतान का Cloud sync पूरा होने दें।"
+        val revision = UUID.randomUUID().toString()
+        val original = PaymentCorrections.originalPaise(receipt) ?: return "भुगतान नहीं मिला।"
+        val increaseGrouped = receipt.parts.firstOrNull()?.event?.receiptId != null && receivedPaise > original
+        val checkEntries = if (increaseGrouped) farmerEntries else farmerEntries.filter { e -> receipt.parts.any { it.entryId==e.id } }
+        if (PaymentCorrections.plan(checkEntries,_histories.value,receipt,receivedPaise,mode,date,revision)==null)
+            return "रकम या भुगतान की जानकारी बदल गई है। सही रकम लिखें और दोबारा खोलें।"
+        return try {
+            cloud.correctPayment(uid,receipt,receivedPaise,mode,date,checkEntries.map { it.id }.toSet(),revision)
+            if (activeUid==uid) reportMessage("भुगतान बदलकर Cloud में सेव हो गया।")
+            null
+        } catch(e: CancellationException) { throw e }
+        catch(e: Exception) { "भुगतान नहीं बदला। इंटरनेट और Cloud sync जांचें। " + (e.localizedMessage ?: "") }
     }
 
     fun recordPayment(entry: WorkEntryEntity, additionalPaid: Double, mode: String, date: Long = System.currentTimeMillis()) {

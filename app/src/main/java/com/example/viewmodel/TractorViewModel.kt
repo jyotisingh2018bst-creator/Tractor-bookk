@@ -224,7 +224,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         _entries.value = emptyList(); profile = emptyMap(); _settingsVersion.value++
         _lastSync.value = ""; recordsReady = false; profileReady = false; recordsCached = true; profileCached = true
         recordsPending = false; profilePending = false; failed = false; _dataReady.value = false
-        _isUnlocked.value = false; resetTimer(); _timerWorkType.value = "Rotavator"; timerRateEdited = false; _timerRate.value = rateForWorkType(_timerWorkType.value)
+        _isUnlocked.value = false; resetTimer(); _timerWorkType.value = "Rotavator"; _timerCustomName.value = ""; timerRateEdited = false; _timerRate.value = rateForWorkType(_timerWorkType.value)
         if (u == null) { _status.value = "Waiting for login"; return }
         val uid = u.uid
         pendingDrafts = pendingStore.load(uid)
@@ -370,6 +370,11 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     val timerSeconds = _timerSeconds.asStateFlow()
     private val _timerWorkType = MutableStateFlow("Rotavator")
     val timerWorkType = _timerWorkType.asStateFlow()
+    private val _timerCustomName = MutableStateFlow("")
+    val timerCustomName = _timerCustomName.asStateFlow()
+    fun setTimerCustomName(name: String) {
+        if(_timerWorkType.value==WorkRates.CUSTOM && name.length<=WorkRates.MAX_CUSTOM_NAME) _timerCustomName.value=name
+    }
     private val _timerRate = MutableStateFlow(WorkRates.defaults.getValue("Rotavator"))
     val timerRate = _timerRate.asStateFlow()
     private val _timerTrolleyCount = MutableStateFlow(1)
@@ -378,8 +383,9 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     private var timerJob: Job? = null
     private var timerRateEdited = false
     fun setTimerWorkType(workType: String) {
-        if (workType == _timerWorkType.value || _isTimerRunning.value || _timerSeconds.value>0) return
+        if (workType !in WorkRates.types || workType == _timerWorkType.value || _isTimerRunning.value || _timerSeconds.value>0) return
         _timerWorkType.value = workType
+        _timerCustomName.value = ""
         timerRateEdited = false
         _timerRate.value = rateForWorkType(workType)
     }
@@ -401,6 +407,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     fun addEntry(farmerName: String,village: String,mobileNumber: String,workType: String,date: Long,durationMinutes: Int,ratePerHour: Double,paidAmount: Double,paymentMode: String,notes: String,paymentDate: Long = date,trolleyCount: Int = 0,fieldPhoto: String = "",fieldLocation: String = ""): Boolean {
         val uid = activeUid ?: run { _message.value = "Google login required."; return false }
         if (farmerName.isBlank() || durationMinutes < 0 || !ratePerHour.isFinite() || ratePerHour < 0 || !paidAmount.isFinite() || paidAmount < 0 || (if (WorkRates.isTrolley(workType)) !WorkRates.validCount(trolleyCount) else trolleyCount != 0 || durationMinutes <= 0)) { _message.value = "किसान का नाम, समय/ट्रॉली संख्या, रेट और भुगतान जांचें।"; return false }
+        if (!WorkRates.validNewType(workType)) { _message.value = "Custom काम का सही नाम लिखें या सूची से Work Type चुनें।"; return false }
         if (!FieldEvidence.valid(fieldPhoto,fieldLocation)) { _message.value = "खेत की फोटो या लोकेशन सही नहीं है।"; return false }
         val bill = WorkRates.bill(durationMinutes,ratePerHour,trolleyCount)
         if (!bill.isFinite()) { _message.value = "Invalid bill amount."; return false }

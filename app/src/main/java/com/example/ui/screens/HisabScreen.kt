@@ -310,7 +310,8 @@ fun AddEditWorkDialog(
     var farmerName by rememberSaveable { mutableStateOf(existingEntry?.farmerName ?: initialFarmer?.name.orEmpty()) }
     var village by rememberSaveable { mutableStateOf(existingEntry?.village ?: initialFarmer?.village.orEmpty()) }
     var mobile by rememberSaveable { mutableStateOf(existingEntry?.mobileNumber ?: initialFarmer?.mobile.orEmpty()) }
-    var workType by rememberSaveable { mutableStateOf(existingEntry?.workType ?: "Rotavator") }
+    var workType by rememberSaveable { mutableStateOf(WorkRates.selectionFor(existingEntry?.workType ?: "Rotavator")) }
+    var customWorkName by rememberSaveable { mutableStateOf(WorkRates.customNameFor(existingEntry?.workType.orEmpty())) }
     var countBilling by rememberSaveable { mutableStateOf(existingEntry?.isCountedTrolley == true) }
     var countStr by rememberSaveable { mutableStateOf((existingEntry?.trolleyCount?.takeIf { it > 0 } ?: 1).toString()) }
 
@@ -333,6 +334,7 @@ fun AddEditWorkDialog(
     var evidenceBusy by remember { mutableStateOf(false) }
     var formError by rememberSaveable { mutableStateOf("") }
     val workTypes = WorkRates.types
+    val resolvedWorkType = WorkRates.resolveType(workType,customWorkName,existingEntry?.workType)
     val rateValue = HisabInput.amount(rateStr)
     val paidValue = if(existingEntry != null) existingEntry.paidAmount else HisabInput.amount(paidStr,true)
     val countValue = HisabInput.whole(countStr)
@@ -344,6 +346,7 @@ fun AddEditWorkDialog(
     val previewBill = if (quantityValid && rateValue!=null) WorkRates.bill(selectedMinutes,rateValue,selectedCount) else Double.NaN
     fun validationError(): String? = when {
         farmerName.isBlank() -> "किसान का नाम लिखें।"
+        resolvedWorkType == null -> "Custom काम का अलग नाम लिखें (जैसे Jutai), या सूची से सही Work Type चुनें।"
         !quantityValid -> if(countBilling) "ट्रॉली की सही संख्या लिखें (कम से कम 1)।" else "काम का समय लिखें (घंटे या मिनट)।"
         rateValue==null -> "सही किराया रेट लिखें।"
         paidValue==null -> "भुगतान की सही रकम लिखें, या खाली छोड़ें।"
@@ -394,6 +397,9 @@ fun AddEditWorkDialog(
                     }
                 }
 
+                if (workType == WorkRates.CUSTOM) {
+                    CustomWorkNameField(viewModel,customWorkName,{customWorkName=it},isError=formError.isNotBlank() && resolvedWorkType==null)
+                }
                 if (countBilling) {
                     TrolleyCountField(countStr,{countStr=it},Modifier.fillMaxWidth())
                     OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text("Rate (₹/trolley)") }, singleLine = true, isError = !rateValid, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
@@ -432,15 +438,16 @@ fun AddEditWorkDialog(
                     onClick = {
                         val error = validationError()
                         if(error!=null) { formError=error; return@Button }
+                        val actualWorkType = resolvedWorkType ?: return@Button
                         val rate = rateValue ?: return@Button
                         val paid = paidValue ?: return@Button
                         val saved = if(existingEntry == null) {
                             viewModel.addEntry(farmerName=farmerName,village=village,mobileNumber=mobile,
-                                workType=workType,date=workDate,durationMinutes=selectedMinutes,ratePerHour=rate,
+                                workType=actualWorkType,date=workDate,durationMinutes=selectedMinutes,ratePerHour=rate,
                                 paidAmount=paid,paymentMode=paymentMode,notes=notes,paymentDate=paymentDate,trolleyCount=selectedCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation)
                         } else {
                             viewModel.updateEntry(existingEntry.copy(farmerName=farmerName.trim(),village=village.trim(),mobileNumber=mobile.trim(),
-                                workType=workType,date=workDate,durationMinutes=selectedMinutes,ratePerHour=rate,totalBill=previewBill,
+                                workType=actualWorkType,date=workDate,durationMinutes=selectedMinutes,ratePerHour=rate,totalBill=previewBill,
                                 trolleyCount=selectedCount,notes=notes,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation))
                         }
                         if(saved) { onSaved(); onDismiss() } else formError=viewModel.message.value.ifBlank { "हिसाब save नहीं हुआ। दोबारा कोशिश करें।" }

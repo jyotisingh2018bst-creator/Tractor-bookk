@@ -41,6 +41,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
     val isTimerRunning by viewModel.isTimerRunning.collectAsState()
     val timerSeconds by viewModel.timerSeconds.collectAsState()
     val timerWorkType by viewModel.timerWorkType.collectAsState()
+    val timerCustomName by viewModel.timerCustomName.collectAsState()
     val timerRate by viewModel.timerRate.collectAsState()
     val timerTrolleyCount by viewModel.timerTrolleyCount.collectAsState()
     val trolleyMode = WorkRates.isTrolley(timerWorkType)
@@ -239,6 +240,10 @@ fun HomeScreen(viewModel: TractorViewModel) {
                         )
                     }
 
+                    if (timerWorkType == WorkRates.CUSTOM) {
+                        Spacer(Modifier.height(8.dp))
+                        CustomWorkNameField(viewModel,timerCustomName,viewModel::setTimerCustomName)
+                    }
                     Spacer(modifier = Modifier.height(20.dp))
 
                     if (trolleyMode) {
@@ -337,6 +342,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
             viewModel = viewModel,
             elapsedSeconds = timerSeconds,
             workType = timerWorkType,
+            customName = timerCustomName,
             rate = timerRate,
             trolleyCount = if(trolleyMode) timerTrolleyCount else 0,
             onDismiss = { showSaveDialog = false }
@@ -381,10 +387,12 @@ fun SaveTimerDialog(
     viewModel: TractorViewModel,
     elapsedSeconds: Long,
     workType: String,
+    customName: String = "",
     rate: Double,
     trolleyCount: Int = 0,
     onDismiss: () -> Unit
 ) {
+    var customWorkName by rememberSaveable { mutableStateOf(customName) }
     var farmerName by rememberSaveable { mutableStateOf("") }
     var village by rememberSaveable { mutableStateOf("") }
     var mobile by rememberSaveable { mutableStateOf("") }
@@ -399,6 +407,7 @@ fun SaveTimerDialog(
     var formError by rememberSaveable { mutableStateOf("") }
     val paidValue = HisabInput.amount(paidAmount,true)
     val counted = trolleyCount > 0
+    val resolvedWorkType = WorkRates.resolveType(workType,customWorkName)
     val totalMinutes = if (counted) 0 else ((elapsedSeconds + 59) / 60).toInt() // round up
     val calculatedBill = WorkRates.bill(totalMinutes,rate,trolleyCount)
 
@@ -408,6 +417,9 @@ fun SaveTimerDialog(
         text = {
             Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if(counted) "$trolleyCount trolley × ₹${WorkRates.format(rate)} = ₹${WorkRates.format(calculatedBill)}" else "Duration: ${totalMinutes / 60}h ${totalMinutes % 60}m | Bill: ₹$calculatedBill", fontWeight = FontWeight.Bold, color = ForestGreen)
+                if (workType == WorkRates.CUSTOM) {
+                    CustomWorkNameField(viewModel,customWorkName,{customWorkName=it},isError=formError.isNotBlank() && resolvedWorkType==null)
+                } else Text("Work: $workType",style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.SemiBold)
                 FarmerContactFields(
                     viewModel, farmerName, village, mobile,
                     onChange = { n, v, m -> farmerName=n; village=v; mobile=m },
@@ -432,13 +444,15 @@ fun SaveTimerDialog(
                 if(formError.isNotBlank()) Text(formError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(bottom=6.dp))
                 Button(onClick={
                     if(farmerName.isBlank()) { formError="किसान का नाम लिखें।"; return@Button }
+                    val actualWorkType = resolvedWorkType ?: run { formError="Custom काम का अलग नाम लिखें।"; return@Button }
                     val paid = paidValue
                     if(paid==null) { formError="भुगतान की सही रकम लिखें, या खाली छोड़ें।"; return@Button }
                     if(!calculatedBill.isFinite() || (counted && !WorkRates.validCount(trolleyCount)) || (!counted && totalMinutes<=0)) { formError="काम की सही संख्या, समय और रेट जांचें।"; return@Button }
                     if(viewModel.addEntry(farmerName=farmerName,village=village,mobileNumber=mobile,
-                        workType=workType,date=workDate,durationMinutes=totalMinutes,ratePerHour=rate,
+                        workType=actualWorkType,date=workDate,durationMinutes=totalMinutes,ratePerHour=rate,
                         paidAmount=paid,paymentMode=paymentMode,notes=if(counted) "Saved from Trolley Count" else "Saved from Live Timer",
                         paymentDate=paymentDate,trolleyCount=trolleyCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation)) {
+                        if(workType==WorkRates.CUSTOM) viewModel.setTimerCustomName(actualWorkType)
                         viewModel.resetTimer(); onDismiss()
                     } else formError=viewModel.message.value.ifBlank { "हिसाब save नहीं हुआ। दोबारा कोशिश करें।" }
                 },enabled=!evidenceBusy,colors=ButtonDefaults.buttonColors(containerColor=ForestGreen)) { Text("Save Entry") }

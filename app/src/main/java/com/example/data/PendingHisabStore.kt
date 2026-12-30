@@ -23,7 +23,7 @@ class PendingHisabStore(context: Context) {
         val e = WorkEntryEntity(o.getLong("id"),o.getString("farmerName"),o.optString("village"),o.optString("mobileNumber"),
             o.getString("workType"),o.getLong("date"),o.getInt("durationMinutes"),o.getDouble("ratePerHour"),
             o.getDouble("totalBill"),o.getDouble("paidAmount"),o.optString("paymentMode","Cash"),o.optString("notes"),
-            o.getLong("timestamp"),o.optInt("trolleyCount",0),o.optString("fieldPhoto"),o.optString("fieldLocation"))
+            o.getLong("timestamp"),o.optInt("trolleyCount",0),o.optString("fieldPhoto"),o.optString("fieldLocation"),o.optDouble("areaBigha",0.0))
         val a = o.optJSONArray("payments") ?: JSONArray()
         val payments = (0 until a.length()).mapNotNull { i ->
             val p = a.getJSONObject(i)

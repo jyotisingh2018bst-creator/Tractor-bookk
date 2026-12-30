@@ -60,7 +60,7 @@ fun MainScreen(viewModel: TractorViewModel) {
                         Row(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Cloud, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(cloudStatus, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                            Text(L(cloudStatus), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                             TextButton(onClick = { currentRoute = "settings" }) { Text("Details") }
                         }
                     }
@@ -74,7 +74,7 @@ fun MainScreen(viewModel: TractorViewModel) {
                     items.forEach { screen ->
                         NavigationBarItem(
                             icon = { Icon(screen.icon, contentDescription = screen.title) },
-                            label = { Text(screen.title) },
+                            label = { Text(L(screen.title)) },
                             selected = currentRoute == screen.route,
                             onClick = { currentRoute = screen.route },
                             colors = NavigationBarItemDefaults.colors(

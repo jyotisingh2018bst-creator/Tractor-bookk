@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.L
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
@@ -61,7 +62,7 @@ fun FarmerContactFields(
                     dismissedName=null
                 }
             },
-            label={Text("Kisan Name *")},
+            label={Text(L("Kisan Name *"))},
             leadingIcon={Icon(Icons.Default.Person,null)},
             isError=nameError,
             singleLine=true,
@@ -70,7 +71,7 @@ fun FarmerContactFields(
         if (allowSuggestions && name.isNotBlank() && dismissedName != name && suggestions.isNotEmpty()) {
             Surface(modifier=Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceVariant) {
                 Column(Modifier.padding(vertical=4.dp)) {
-                    Text("पुराने किसान • चुनकर विवरण भरें",style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(horizontal=12.dp,vertical=6.dp))
+                    Text(L("पुराने किसान • चुनकर विवरण भरें"),style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(horizontal=12.dp,vertical=6.dp))
                     suggestions.forEachIndexed { index, contact ->
                         if(index>0) HorizontalDivider(Modifier.padding(horizontal=12.dp))
                         Row(
@@ -92,23 +93,23 @@ fun FarmerContactFields(
                         }
                     }
                     TextButton(onClick={ dismissedName=name; chosenExisting=false }) {
-                        Icon(Icons.Default.PersonAdd,null,Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("नया किसान / खुद भरें")
+                        Icon(Icons.Default.PersonAdd,null,Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(L("नया किसान / खुद भरें"))
                     }
                 }
             }
         } else if (allowSuggestions && chosenExisting) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text("पुराना किसान चुना गया",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary,modifier=Modifier.weight(1f))
+                Text(L("पुराना किसान चुना गया"),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary,modifier=Modifier.weight(1f))
                 TextButton(onClick={
                     onChange(name,"","")
                     chosenExisting=false; dismissedName=name
-                }) { Text("नया किसान") }
+                }) { Text(L("नया किसान")) }
             }
         }
-        OutlinedTextField(value=village,onValueChange={onChange(name,it,mobile)},label={Text("Village / Gaon")},singleLine=true,modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(value=village,onValueChange={onChange(name,it,mobile)},label={Text(L("Village / Gaon"))},singleLine=true,modifier=Modifier.fillMaxWidth())
     }
     OutlinedTextField(
-        value=mobile,onValueChange={onChange(name,village,it)},label={Text("Mobile Number")},
+        value=mobile,onValueChange={onChange(name,village,it)},label={Text(L("Mobile Number"))},
         keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true,modifier=Modifier.fillMaxWidth()
     )
 }

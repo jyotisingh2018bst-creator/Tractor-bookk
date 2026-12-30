@@ -132,6 +132,8 @@ object PdfGenerator {
 
         val totalTrolleyCount = entries.sumOf { it.trolleyCount.toLong() }
         if (totalTrolleyCount>0) canvas.drawText("Total Trolley: $totalTrolleyCount",50f,y+20f,boldRowPaint)
+        val totalBigha=entries.sumOf { it.areaBigha }
+        if(totalBigha>0) canvas.drawText("Total Bigha: ${WorkRates.format(totalBigha)}",350f,y+20f,boldRowPaint)
 
         // Footer
         canvas.drawText("Authorized Signature / Tractor Book Digital Bill", 36f, 780f, subtitlePaint)

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.L
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -51,7 +52,7 @@ fun QrPayScreen(viewModel: TractorViewModel) {
                 Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.QrCode2, contentDescription = null, tint = HarvestYellow, modifier = Modifier.size(40.dp))
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("UPI QR Pay", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(L("UPI QR Pay"), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text("Scan with PhonePe, Google Pay, Paytm, or BHIM", fontSize = 13.sp, color = HarvestYellow)
                 }
@@ -108,12 +109,12 @@ fun QrPayScreen(viewModel: TractorViewModel) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("QR Settings", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(L("QR Settings"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
 
                     OutlinedTextField(
                         value = customAmount,
                         onValueChange = { customAmount = it },
-                        label = { Text("Amount (₹)") },
+                        label = { Text(L("Amount (₹)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -129,7 +130,7 @@ fun QrPayScreen(viewModel: TractorViewModel) {
                     OutlinedTextField(
                         value = payeeName,
                         onValueChange = { payeeName = it },
-                        label = { Text("Payee Name") },
+                        label = { Text(L("Payee Name")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -137,7 +138,7 @@ fun QrPayScreen(viewModel: TractorViewModel) {
                     OutlinedTextField(
                         value = note,
                         onValueChange = { note = it },
-                        label = { Text("Payment Note") },
+                        label = { Text(L("Payment Note")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

@@ -138,7 +138,8 @@ class FirestoreSyncManager {
         timestamp = getLong("timestamp") ?: 0,
         trolleyCount = (getLong("trolleyCount") ?: 0).toInt(),
         fieldPhoto = getString("fieldPhoto") ?: "",
-        fieldLocation = getString("fieldLocation") ?: ""
+        fieldLocation = getString("fieldLocation") ?: "",
+        areaBigha = getDouble("areaBigha") ?: 0.0
     )
     companion object {
         fun WorkEntryEntity.toMap(): Map<String, Any> = mapOf(
@@ -146,7 +147,7 @@ class FirestoreSyncManager {
             "workType" to workType, "date" to date, "durationMinutes" to durationMinutes,
             "ratePerHour" to ratePerHour, "totalBill" to totalBill, "paidAmount" to paidAmount,
             "paymentMode" to paymentMode, "notes" to notes, "timestamp" to timestamp, "trolleyCount" to trolleyCount,
-            "fieldPhoto" to fieldPhoto, "fieldLocation" to fieldLocation
+            "fieldPhoto" to fieldPhoto, "fieldLocation" to fieldLocation, "areaBigha" to areaBigha
         )
         fun deterministicId(input: String): Long = (ByteBuffer.wrap(MessageDigest.getInstance("SHA-256").digest(input.toByteArray())).long and Long.MAX_VALUE).coerceAtLeast(1L)
     }

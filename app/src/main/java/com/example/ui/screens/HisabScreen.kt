@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.L
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -26,6 +27,7 @@ import com.example.data.WorkEntryEntity
 import com.example.data.WorkRates
 import com.example.data.HisabInput
 import com.example.data.isCountedTrolley
+import com.example.data.isBigha
 import com.example.data.quantityLabel
 import com.example.data.rateUnit
 import androidx.compose.foundation.text.KeyboardOptions
@@ -81,16 +83,16 @@ fun HisabScreen(viewModel: TractorViewModel) {
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Hisab Kitab (All Entries)", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(L("Hisab Kitab (All Entries)"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
 
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick={historyId=null;ledgerPage="payment"},modifier=Modifier.weight(1f)){Text("Payment history")}
-                    OutlinedButton(onClick={ledgerPage="diesel"},modifier=Modifier.weight(1f)){Text("Diesel खर्च")}
+                    OutlinedButton(onClick={historyId=null;ledgerPage="payment"},modifier=Modifier.weight(1f)){Text(L("Payment history"))}
+                    OutlinedButton(onClick={ledgerPage="diesel"},modifier=Modifier.weight(1f)){Text(L("Diesel खर्च"))}
                 }
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Khojo Kisan ya Gaon...") },
+                    placeholder = { Text(L("Khojo Kisan ya Gaon...")) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
@@ -113,7 +115,7 @@ fun HisabScreen(viewModel: TractorViewModel) {
                         FilterChip(
                             selected = selectedFilter == f,
                             onClick = { selectedFilter = f },
-                            label = { Text(f) }
+                            label = { Text(L(f)) }
                         )
                     }
                 }
@@ -139,7 +141,7 @@ fun HisabScreen(viewModel: TractorViewModel) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(64.dp), tint = Color.Gray)
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Koi hisab nahi mila", color = Color.Gray, fontSize = 16.sp)
+                    Text(L("Koi hisab nahi mila"), color = Color.Gray, fontSize = 16.sp)
                 }
             }
         } else {
@@ -243,19 +245,19 @@ fun WorkEntryCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("Work Type", fontSize = 11.sp, color = Color.Gray)
-                    Text(entry.workType, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(L("Work Type"), fontSize = 11.sp, color = Color.Gray)
+                    Text(if(entry.workType in WorkRates.types) L(entry.workType) else entry.workType, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Column {
-                    Text(if(entry.isCountedTrolley) "Count" else "Time Chala", fontSize = 11.sp, color = Color.Gray)
+                    Text(L(if(entry.isCountedTrolley) "Count" else if(entry.isBigha) "Bigha" else "Time Chala"), fontSize = 11.sp, color = Color.Gray)
                     Text(entry.quantityLabel(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Column {
-                    Text("Total Bill", fontSize = 11.sp, color = Color.Gray)
+                    Text(L("Total Bill"), fontSize = 11.sp, color = Color.Gray)
                     Text("₹${entry.totalBill}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = ForestGreen)
                 }
                 Column {
-                    Text("Paid", fontSize = 11.sp, color = Color.Gray)
+                    Text(L("Paid"), fontSize = 11.sp, color = Color.Gray)
                     Text("₹${entry.paidAmount}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -277,7 +279,7 @@ fun WorkEntryCard(
                     ) {
                         Icon(Icons.Default.Payment, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Paisa Jama", fontSize = 12.sp)
+                        Text(L("Paisa Jama"), fontSize = 12.sp)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                 }
@@ -313,6 +315,8 @@ fun AddEditWorkDialog(
     var workType by rememberSaveable { mutableStateOf(WorkRates.selectionFor(existingEntry?.workType ?: "Rotavator")) }
     var customWorkName by rememberSaveable { mutableStateOf(WorkRates.customNameFor(existingEntry?.workType.orEmpty())) }
     var countBilling by rememberSaveable { mutableStateOf(existingEntry?.isCountedTrolley == true) }
+    var areaBilling by rememberSaveable { mutableStateOf(existingEntry?.isBigha ?: (viewModel.bighaMode && !WorkRates.isTrolley(workType))) }
+    var areaStr by rememberSaveable { mutableStateOf(existingEntry?.areaBigha?.takeIf { it>0 }?.let(WorkRates::format) ?: "") }
     var countStr by rememberSaveable { mutableStateOf((existingEntry?.trolleyCount?.takeIf { it > 0 } ?: 1).toString()) }
 
     var workDate by rememberSaveable { mutableStateOf(existingEntry?.date ?: System.currentTimeMillis()) }
@@ -322,7 +326,7 @@ fun AddEditWorkDialog(
     var minsStr by rememberSaveable { mutableStateOf((initialMinutes % 60).toString()) }
 
     val defaultRateForType = viewModel.rateForWorkType(workType)
-    var rateStr by rememberSaveable { mutableStateOf(WorkRates.format(existingEntry?.ratePerHour ?: defaultRateForType)) }
+    var rateStr by rememberSaveable { mutableStateOf(if(existingEntry!=null) WorkRates.format(existingEntry.ratePerHour) else if(areaBilling) viewModel.bighaRate?.let(WorkRates::format).orEmpty() else WorkRates.format(defaultRateForType)) }
 
     var paidStr by rememberSaveable { mutableStateOf((existingEntry?.paidAmount ?: 0.0).toString()) }
     var paymentMode by rememberSaveable { mutableStateOf(existingEntry?.paymentMode ?: "Cash") }
@@ -338,16 +342,18 @@ fun AddEditWorkDialog(
     val rateValue = HisabInput.amount(rateStr)
     val paidValue = if(existingEntry != null) existingEntry.paidAmount else HisabInput.amount(paidStr,true)
     val countValue = HisabInput.whole(countStr)
+    val areaValue = HisabInput.amount(areaStr)
     val minsValue = HisabInput.minutes(hoursStr,minsStr)
     val rateValid = rateValue != null
     val selectedCount = if(countBilling) countValue ?: 0 else 0
-    val selectedMinutes = if(countBilling) 0 else minsValue ?: 0
-    val quantityValid = if(countBilling) countValue?.let(WorkRates::validCount) == true else minsValue != null && (minsValue>0 || existingEntry?.durationMinutes==0)
-    val previewBill = if (quantityValid && rateValue!=null) WorkRates.bill(selectedMinutes,rateValue,selectedCount) else Double.NaN
+    val selectedArea = if(areaBilling) areaValue ?: 0.0 else 0.0
+    val selectedMinutes = if(countBilling || areaBilling) 0 else minsValue ?: 0
+    val quantityValid = if(countBilling) countValue?.let(WorkRates::validCount) == true else if(areaBilling) areaValue?.let(WorkRates::validArea)==true else minsValue != null && (minsValue>0 || (existingEntry?.durationMinutes==0 && existingEntry?.areaBigha==0.0))
+    val previewBill = if (quantityValid && rateValue!=null) WorkRates.bill(selectedMinutes,rateValue,selectedCount,selectedArea) else Double.NaN
     fun validationError(): String? = when {
         farmerName.isBlank() -> "किसान का नाम लिखें।"
         resolvedWorkType == null -> "Custom काम का अलग नाम लिखें (जैसे Jutai), या सूची से सही Work Type चुनें।"
-        !quantityValid -> if(countBilling) "ट्रॉली की सही संख्या लिखें (कम से कम 1)।" else "काम का समय लिखें (घंटे या मिनट)।"
+        !quantityValid -> if(countBilling) "ट्रॉली की सही संख्या लिखें (कम से कम 1)।" else if(areaBilling) "सही बीघा संख्या लिखें।" else "काम का समय लिखें (घंटे या मिनट)।"
         rateValue==null -> "सही किराया रेट लिखें।"
         paidValue==null -> "भुगतान की सही रकम लिखें, या खाली छोड़ें।"
         !previewBill.isFinite() -> "बिल की रकम बहुत बड़ी या गलत है।"
@@ -356,7 +362,7 @@ fun AddEditWorkDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existingEntry == null) "Naya Hisab Jodein" else "Hisab Edit Karein") },
+        title = { Text(L(if (existingEntry == null) "Naya Hisab Jodein" else "Hisab Edit Karein")) },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -377,18 +383,19 @@ fun AddEditWorkDialog(
                 LedgerDateField("Work date",workDate){workDate=it}
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = { expandedWork = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Work Type: $workType")
+                        Text("${L("Work Type")}: ${L(workType)}")
                     }
                     DropdownMenu(expanded = expandedWork, onDismissRequest = { expandedWork = false }) {
                         workTypes.forEach { wt ->
                             DropdownMenuItem(
-                                text = { Text("$wt · ₹${WorkRates.format(viewModel.rateForWorkType(wt))}/${WorkRates.unit(wt)}") },
+                                text = { Text(if(areaBilling && !WorkRates.isTrolley(wt)) "${L(wt)} · ${L("Bigha")}" else "${L(wt)} · ₹${WorkRates.format(viewModel.rateForWorkType(wt))}/${WorkRates.unit(wt)}") },
                                 onClick = {
                                     if (workType != wt) {
                                         workType = wt
                                         countBilling = WorkRates.isTrolley(wt)
+                                        areaBilling = !countBilling && (existingEntry?.isBigha ?: viewModel.bighaMode)
                                         if (!countBilling && existingEntry?.isCountedTrolley == true && hoursStr == "0" && minsStr == "0") hoursStr = "1"
-                                        rateStr = WorkRates.format(viewModel.rateForWorkType(wt))
+                                        rateStr = if(areaBilling) viewModel.bighaRate?.let(WorkRates::format).orEmpty() else WorkRates.format(viewModel.rateForWorkType(wt))
                                     }
                                     expandedWork = false
                                 }
@@ -402,38 +409,41 @@ fun AddEditWorkDialog(
                 }
                 if (countBilling) {
                     TrolleyCountField(countStr,{countStr=it},Modifier.fillMaxWidth())
-                    OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text("Rate (₹/trolley)") }, singleLine = true, isError = !rateValid, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text(L("Rate (₹/trolley)")) }, singleLine = true, isError = !rateValid, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                     if (previewBill.isFinite()) Text("${countStr} × ₹${WorkRates.format(rateValue ?: 0.0)} = ₹${WorkRates.format(previewBill)}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,color=ForestGreen)
+                } else if(areaBilling) {
+                    OutlinedTextField(value=areaStr,onValueChange={areaStr=it},label={Text(L("Bigha quantity"))},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(value=rateStr,onValueChange={rateStr=it},label={Text(L("Rate (₹/bigha)"))},isError=!rateValid,singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
                 } else {
                     if (WorkRates.isTrolley(workType)) {
                         Text("पुराना hourly trolley record",style=MaterialTheme.typography.bodySmall)
                         OutlinedButton(onClick={countBilling=true;rateStr=WorkRates.format(viewModel.rateForWorkType("Trolley"))}) { Text("Use trolley count instead") }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = hoursStr, onValueChange = { hoursStr = it }, label = { Text("Hours") }, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = minsStr, onValueChange = { minsStr = it }, label = { Text("Mins") }, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text("Rate (₹/hr)") }, singleLine = true, isError = !rateValid, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = hoursStr, onValueChange = { hoursStr = it }, label = { Text(L("Hours")) }, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = minsStr, onValueChange = { minsStr = it }, label = { Text(L("Mins")) }, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text(L("Rate (₹/hr)")) }, singleLine = true, isError = !rateValid, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                     }
                 }
 
-                if (!countBilling && previewBill.isFinite()) Text("Total Bill: ₹${WorkRates.format(previewBill)}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,color=ForestGreen)
+                if (!countBilling && previewBill.isFinite()) Text("${L("Total Bill")}: ₹${WorkRates.format(previewBill)}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,color=ForestGreen)
                 if (existingEntry == null) {
-                    OutlinedTextField(value = paidStr, onValueChange = { paidStr = it }, label = { Text("Paid Amount (₹) · optional") }, isError = paidValue==null, singleLine = true, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = paidStr, onValueChange = { paidStr = it }, label = { Text(L("Paid Amount (₹) · optional")) }, isError = paidValue==null, singleLine = true, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                     if ((paidValue ?: 0.0) > 0) {
                         LedgerDateField("Payment date",paymentDate){paymentDate=it}
                         Row(verticalAlignment=Alignment.CenterVertically) {
-                            RadioButton(selected=paymentMode=="Cash",onClick={paymentMode="Cash"});Text("Cash")
-                            RadioButton(selected=paymentMode=="UPI",onClick={paymentMode="UPI"});Text("Online")
+                            RadioButton(selected=paymentMode=="Cash",onClick={paymentMode="Cash"});Text(L("Cash"))
+                            RadioButton(selected=paymentMode=="UPI",onClick={paymentMode="UPI"});Text(L("Online"))
                         }
                     }
                 } else Text("Paid: ₹${existingEntry.paidAmount}. Use Paisa Jama to record a new payment.")
                 FieldEvidenceEditor(fieldPhoto, fieldLocation, { fieldPhoto=it }, { fieldLocation=it }, { evidenceBusy=it })
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes / Remarks") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(L("Notes / Remarks")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
             Column(horizontalAlignment=Alignment.End) {
-                if (formError.isNotBlank()) Text(formError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(bottom=6.dp))
+                if (formError.isNotBlank()) Text(L(formError),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(bottom=6.dp))
                 Button(
                     onClick = {
                         val error = validationError()
@@ -444,21 +454,21 @@ fun AddEditWorkDialog(
                         val saved = if(existingEntry == null) {
                             viewModel.addEntry(farmerName=farmerName,village=village,mobileNumber=mobile,
                                 workType=actualWorkType,date=workDate,durationMinutes=selectedMinutes,ratePerHour=rate,
-                                paidAmount=paid,paymentMode=paymentMode,notes=notes,paymentDate=paymentDate,trolleyCount=selectedCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation)
+                                paidAmount=paid,paymentMode=paymentMode,notes=notes,paymentDate=paymentDate,trolleyCount=selectedCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation,areaBigha=selectedArea)
                         } else {
                             viewModel.updateEntry(existingEntry.copy(farmerName=farmerName.trim(),village=village.trim(),mobileNumber=mobile.trim(),
                                 workType=actualWorkType,date=workDate,durationMinutes=selectedMinutes,ratePerHour=rate,totalBill=previewBill,
-                                trolleyCount=selectedCount,notes=notes,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation))
+                                trolleyCount=selectedCount,notes=notes,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation,areaBigha=selectedArea))
                         }
                         if(saved) { onSaved(); onDismiss() } else formError=viewModel.message.value.ifBlank { "हिसाब save नहीं हुआ। दोबारा कोशिश करें।" }
                     },
                     enabled = !evidenceBusy,
                     colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
-                ) { Text(if(existingEntry==null) "Save Entry" else "Update Entry") }
+                ) { Text(L(if(existingEntry==null) "Save Entry" else "Update Entry")) }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(L("Cancel")) }
         }
     )
 }
@@ -471,11 +481,11 @@ fun WhatsappShareDialog(entry: WorkEntryEntity, onDismiss: () -> Unit) {
     val hours = entry.durationMinutes / 60
     val mins = entry.durationMinutes % 60
     val bakaya = entry.totalBill - entry.paidAmount
-    val msg = "Tractor Book Bill:\nKisan: ${entry.farmerName} (${entry.village})\nWork: ${entry.workType}\n${if(entry.isCountedTrolley) "Trolley count" else "Time"}: ${entry.quantityLabel()} @ ₹${entry.ratePerHour}/${entry.rateUnit()}\nTotal Bill: ₹${entry.totalBill}\nPaid: ₹${entry.paidAmount}\nBakaya: ₹$bakaya\nLast payment mode: ${entry.paymentMode}\nThank you!"
+    val msg = "Tractor Book Bill:\nKisan: ${entry.farmerName} (${entry.village})\nWork: ${entry.workType}\n${if(entry.isCountedTrolley) "Trolley count" else if(entry.isBigha) "Bigha" else "Time"}: ${entry.quantityLabel()} @ ₹${entry.ratePerHour}/${entry.rateUnit()}\nTotal Bill: ₹${entry.totalBill}\nPaid: ₹${entry.paidAmount}\nBakaya: ₹$bakaya\nLast payment mode: ${entry.paymentMode}\nThank you!"
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Share Bill on WhatsApp") },
+        title = { Text(L("Share Bill on WhatsApp")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Enter any WhatsApp mobile number to send this bill:")
@@ -507,11 +517,11 @@ fun WhatsappShareDialog(entry: WorkEntryEntity, onDismiss: () -> Unit) {
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
             ) {
-                Text("Send on WhatsApp")
+                Text(L("Send on WhatsApp"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(L("Cancel")) }
         }
     )
 }
@@ -524,18 +534,18 @@ fun RecordPaymentDialog(entry: WorkEntryEntity, viewModel: TractorViewModel, onD
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Paisa Jama Karein (Receive Payment)") },
+        title = { Text(L("Paisa Jama Karein (Receive Payment)")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Farmer: ${entry.farmerName} | Pending Bakaya: ₹${entry.totalBill - entry.paidAmount}")
-                OutlinedTextField(value = amountStr, onValueChange = { amountStr = it }, label = { Text("Amount Received (₹)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = amountStr, onValueChange = { amountStr = it }, label = { Text(L("Amount Received (₹)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 LedgerDateField("Payment date",paymentDate){paymentDate=it}
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Mode:")
+                    Text(L("Mode:"))
                     RadioButton(selected = paymentMode == "Cash", onClick = { paymentMode = "Cash" })
-                    Text("Cash")
+                    Text(L("Cash"))
                     RadioButton(selected = paymentMode == "UPI", onClick = { paymentMode = "UPI" })
-                    Text("Online")
+                    Text(L("Online"))
                 }
             }
         },
@@ -550,11 +560,11 @@ fun RecordPaymentDialog(entry: WorkEntryEntity, viewModel: TractorViewModel, onD
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
             ) {
-                Text("Confirm Payment")
+                Text(L("Confirm Payment"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(L("Cancel")) }
         }
     )
 }

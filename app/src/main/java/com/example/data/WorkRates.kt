@@ -40,8 +40,17 @@ object WorkRates {
     fun isTrolley(type: String): Boolean = type == "Trolley"
     fun unit(type: String): String = if (isTrolley(type)) "trolley" else "hr"
     fun validCount(count: Int): Boolean = count in 1..MAX_TROLLEY_COUNT
-    fun bill(minutes: Int, rate: Double, trolleyCount: Int = 0): Double =
-        kotlin.math.round((if (trolleyCount > 0) trolleyCount * rate else minutes / 60.0 * rate) * 100.0) / 100.0
+    fun validArea(area: Double): Boolean = area.isFinite() && area>0.0 && area<=100000.0
+    fun unit(type: String, bighaMode: Boolean): String = if(isTrolley(type)) "trolley" else if(bighaMode) "bigha" else "hr"
+    fun bill(minutes: Int, rate: Double, trolleyCount: Int = 0, areaBigha: Double = 0.0): Double =
+        kotlin.math.round((when { trolleyCount>0 -> trolleyCount*rate; areaBigha>0 -> areaBigha*rate; else -> minutes/60.0*rate })*100.0)/100.0
+    fun validQuantity(type: String,minutes: Int,count: Int,area: Double,allowLegacy: Boolean = false): Boolean = when {
+        !area.isFinite() || area<0 || count<0 || minutes<0 -> false
+        area>0 -> !isTrolley(type) && validArea(area) && count==0 && minutes==0
+        count>0 -> isTrolley(type) && validCount(count) && minutes==0
+        isTrolley(type) -> allowLegacy
+        else -> minutes>0 || allowLegacy
+    }
     fun isValid(rate: Double): Boolean = rate.isFinite() && rate >= 0
     fun format(rate: Double): String = if (rate == rate.toLong().toDouble()) rate.toLong().toString() else rate.toString()
     fun rate(type: String, overrides: Map<*, *>?, custom: Double): Double {

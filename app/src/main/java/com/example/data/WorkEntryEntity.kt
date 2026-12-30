@@ -23,11 +23,17 @@ data class WorkEntryEntity(
     // Zero identifies legacy/hourly work; positive values are explicit trolley units.
     @ColumnInfo(defaultValue = "0") val trolleyCount: Int = 0,
     @ColumnInfo(defaultValue = "''") val fieldPhoto: String = "",
-    @ColumnInfo(defaultValue = "''") val fieldLocation: String = ""
+    @ColumnInfo(defaultValue = "''") val fieldLocation: String = "",
+    @ColumnInfo(defaultValue = "0.0") val areaBigha: Double = 0.0
 )
 
 
 // Keep presentation consistent without adding extra Room fields.
 val WorkEntryEntity.isCountedTrolley: Boolean get() = workType == "Trolley" && trolleyCount > 0
-fun WorkEntryEntity.quantityLabel(): String = if (isCountedTrolley) "$trolleyCount trolley" else "${durationMinutes / 60}h ${durationMinutes % 60}m"
-fun WorkEntryEntity.rateUnit(): String = if (isCountedTrolley) "trolley" else "hr"
+val WorkEntryEntity.isBigha: Boolean get() = areaBigha > 0.0
+fun WorkEntryEntity.quantityLabel(): String = when {
+    isCountedTrolley -> "$trolleyCount trolley"
+    isBigha -> "${WorkRates.format(areaBigha)} bigha"
+    else -> "${durationMinutes / 60}h ${durationMinutes % 60}m"
+}
+fun WorkEntryEntity.rateUnit(): String = when { isCountedTrolley -> "trolley"; isBigha -> "bigha"; else -> "hr" }

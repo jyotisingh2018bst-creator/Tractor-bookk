@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.L
 import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -37,7 +38,7 @@ fun LedgerDateField(label: String, date: Long, onChange: (Long) -> Unit) {
             cal.set(y,m,d,12,0,0); cal.set(Calendar.MILLISECOND,0); onChange(cal.timeInMillis)
         },cal.get(Calendar.YEAR),cal.get(Calendar.MONTH),cal.get(Calendar.DAY_OF_MONTH)).show()
     }, modifier = Modifier.fillMaxWidth()) {
-        Icon(Icons.Default.DateRange, null); Spacer(Modifier.width(8.dp)); Text("$label: ${ledgerDate(date)}")
+        Icon(Icons.Default.DateRange, null); Spacer(Modifier.width(8.dp)); Text("${L(label)}: ${ledgerDate(date)}")
     }
 }
 
@@ -57,18 +58,18 @@ fun PaymentHistoryScreen(viewModel: TractorViewModel, entryId: Long?, onBack: ()
         item {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick=onBack) { Icon(Icons.Default.ArrowBack,"Back") }
-                Text(if (entryId == null) "Payment history" else selected.firstOrNull()?.farmerName.orEmpty()+" • Payments",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                Text(if (entryId == null) L("Payment history") else selected.firstOrNull()?.farmerName.orEmpty()+" • Payments",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
             }
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text("कुल प्राप्त: ${money(total)}",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                    Text("Cash: ${money(cash)}")
-                    Text("Online / UPI: ${money(online)}")
+                    Text("${L("Cash")}: ${money(cash)}")
+                    Text("${L("Online / UPI")}: ${money(online)}")
                     if (kotlin.math.abs(old) > 0.005) Text("पुराना / बिना विवरण: ${money(old)}",color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                listOf("All","Cash","UPI").forEach { mode -> FilterChip(selected=filter==mode,onClick={filter=mode},label={Text(if(mode=="UPI") "Online" else mode)}) }
+                listOf("All","Cash","UPI").forEach { mode -> FilterChip(selected=filter==mode,onClick={filter=mode},label={Text(L(if(mode=="UPI") "Online" else mode))}) }
             }
         }
         items(payments.filter { filter=="All" || it.mode==filter },key={it.key}) { receipt ->
@@ -97,17 +98,17 @@ fun DieselScreen(viewModel: TractorViewModel,onBack: () -> Unit) {
         item {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick=onBack) { Icon(Icons.Default.ArrowBack,"Back") }
-                Text("Diesel खर्च",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                Text(L("Diesel खर्च"),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
             }
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    Text("कुल डीजल खर्च",style=MaterialTheme.typography.titleMedium)
+                    Text(L("कुल डीजल खर्च"),style=MaterialTheme.typography.titleMedium)
                     Text(money(expenses.sumOf { it.amount }),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
                     Text("कुल दर्ज लीटर: ${WorkRates.format(expenses.sumOf { it.liters })}")
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Button(onClick={editing=null;show=true},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.Add,null);Text(" नया डीजल खर्च") }
+            Button(onClick={editing=null;show=true},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.Add,null);Text(L(" नया डीजल खर्च")) }
         }
         items(expenses,key={it.id}) { e ->
             Card(Modifier.fillMaxWidth()) {
@@ -134,11 +135,11 @@ fun DieselScreen(viewModel: TractorViewModel,onBack: () -> Unit) {
         AlertDialog(onDismissRequest={show=false},title={Text(if(editing==null) "डीजल खर्च जोड़ें" else "डीजल खर्च बदलें")},text={
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 LedgerDateField("तारीख",date){date=it}
-                OutlinedTextField(amount,{amount=it},label={Text("कुल खर्च (₹) *")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
-                OutlinedTextField(liters,{liters=it},label={Text("डीजल लीटर (optional)")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
-                OutlinedTextField(note,{note=it},label={Text("पंप / नोट")})
+                OutlinedTextField(amount,{amount=it},label={Text(L("कुल खर्च (₹) *"))},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+                OutlinedTextField(liters,{liters=it},label={Text(L("डीजल लीटर (optional)"))},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+                OutlinedTextField(note,{note=it},label={Text(L("पंप / नोट"))})
             }
-        },confirmButton={Button(onClick={if(a!=null && l!=null){viewModel.saveDiesel(editing?.id,date,a,l,note);show=false}},enabled=a!=null && a.isFinite() && a>0 && l!=null && l.isFinite() && l>=0){Text("Save")}},dismissButton={TextButton(onClick={show=false}){Text("Cancel")}})
+        },confirmButton={Button(onClick={if(a!=null && l!=null){viewModel.saveDiesel(editing?.id,date,a,l,note);show=false}},enabled=a!=null && a.isFinite() && a>0 && l!=null && l.isFinite() && l>=0){Text(L("Save"))}},dismissButton={TextButton(onClick={show=false}){Text(L("Cancel"))}})
     }
-    deleting?.let { e -> AlertDialog(onDismissRequest={deleting=null},title={Text("खर्च हटाएँ?")},text={Text("${ledgerDate(e.date)} • ${money(e.amount)}")},confirmButton={TextButton(onClick={viewModel.deleteDiesel(e);deleting=null}){Text("Delete")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancel")}}) }
+    deleting?.let { e -> AlertDialog(onDismissRequest={deleting=null},title={Text("खर्च हटाएँ?")},text={Text("${ledgerDate(e.date)} • ${money(e.amount)}")},confirmButton={TextButton(onClick={viewModel.deleteDiesel(e);deleting=null}){Text(L("Delete"))}},dismissButton={TextButton(onClick={deleting=null}){Text(L("Cancel"))}}) }
 }

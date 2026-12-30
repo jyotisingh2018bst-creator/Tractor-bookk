@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.L
 import android.app.DatePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -45,6 +46,17 @@ fun HomeScreen(viewModel: TractorViewModel) {
     val timerRate by viewModel.timerRate.collectAsState()
     val timerTrolleyCount by viewModel.timerTrolleyCount.collectAsState()
     val trolleyMode = WorkRates.isTrolley(timerWorkType)
+    val bighaEnabled = remember(profileVersion) { viewModel.bighaMode }
+    val areaMode = !trolleyMode && bighaEnabled && !isTimerRunning && timerSeconds==0L
+    var areaInput by rememberSaveable { mutableStateOf("") }
+    var areaRateInput by rememberSaveable { mutableStateOf(viewModel.bighaRate?.let(WorkRates::format).orEmpty()) }
+    var areaRateEdited by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(profileVersion) { if(!areaRateEdited) areaRateInput=viewModel.bighaRate?.let(WorkRates::format).orEmpty() }
+    val areaValue=HisabInput.amount(areaInput)
+    val areaRate=HisabInput.amount(areaRateInput)
+    val areaValid=areaValue?.let(WorkRates::validArea)==true && areaRate!=null
+    var savedArea by rememberSaveable { mutableStateOf(0.0) }
+    var savedAreaRate by rememberSaveable { mutableStateOf(0.0) }
     var countInput by remember { mutableStateOf(timerTrolleyCount.toString()) }
     LaunchedEffect(timerTrolleyCount) {
         if (countInput.toIntOrNull() != timerTrolleyCount) countInput = timerTrolleyCount.toString()
@@ -69,6 +81,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
     val totalUpi = payments.filter { it.mode == "UPI" }.sumOf { it.amount }
     val totalMinutes = entries.sumOf { it.durationMinutes }
     val totalTrolleys = entries.sumOf { it.trolleyCount.toLong() }
+    val totalBigha = entries.sumOf { it.areaBigha }
     val totalHours = totalMinutes / 60
     val totalMinsRem = totalMinutes % 60
 
@@ -144,7 +157,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
                     SummaryCard(
                         title = "Kul Mila",
                         value = "₹${totalPaid}",
-                        subtitle = "Cash: ₹${WorkRates.format(totalCash)} | Online: ₹${WorkRates.format(totalUpi)}" + if(kotlin.math.abs(totalPaid-totalCash-totalUpi)>0.005) " | Old: ₹${WorkRates.format(totalPaid-totalCash-totalUpi)}" else "",
+                        subtitle = "${L("Cash")}: ₹${WorkRates.format(totalCash)} | ${L("Online")}: ₹${WorkRates.format(totalUpi)}" + if(kotlin.math.abs(totalPaid-totalCash-totalUpi)>0.005) " | Old: ₹${WorkRates.format(totalPaid-totalCash-totalUpi)}" else "",
                         icon = Icons.Default.AccountBalanceWallet,
                         iconTint = Color(0xFF16A34A),
                         modifier = Modifier.weight(1f)
@@ -152,7 +165,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
                     SummaryCard(
                         title = "Kul Time Chala",
                         value = "${totalHours}h ${totalMinsRem}m",
-                        subtitle = if (totalTrolleys > 0) "Timed jobs • $totalTrolleys trolley" else "Total Running Time",
+                        subtitle = listOfNotNull(if(totalBigha>0) "${WorkRates.format(totalBigha)} ${L("Bigha")}" else null,if(totalTrolleys>0) "$totalTrolleys ${L("Trolley")}" else null).joinToString(" • ").ifBlank { "Total Running Time" },
                         icon = Icons.Default.Timer,
                         iconTint = HarvestYellow,
                         modifier = Modifier.weight(1f)
@@ -181,9 +194,9 @@ fun HomeScreen(viewModel: TractorViewModel) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(if(trolleyMode) Icons.Default.LocalShipping else Icons.Default.Timer, contentDescription = null, tint = ForestGreen)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(if(trolleyMode) "Trolley Count" else "Live Work Timer", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(L(if(trolleyMode) "Trolley Count" else if(areaMode) "Bigha billing" else "Live Work Timer"), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         }
-                        if (!trolleyMode) Badge(
+                        if (!trolleyMode && !areaMode) Badge(
                             containerColor = if (isTimerRunning) Color(0xFF16A34A) else Color(0xFF64748B)
                         ) {
                             Text(
@@ -207,13 +220,13 @@ fun HomeScreen(viewModel: TractorViewModel) {
                                 enabled = !isTimerRunning && timerSeconds == 0L,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(timerWorkType, maxLines = 2, fontSize = 13.sp)
+                                Text(L(timerWorkType), maxLines = 2, fontSize = 13.sp)
                                 Icon(Icons.Default.ArrowDropDown, contentDescription = null)
                             }
                             DropdownMenu(expanded = expandedWork, onDismissRequest = { expandedWork = false }) {
                                 workTypes.forEach { wt ->
                                     DropdownMenuItem(
-                                        text = { Text("$wt · ₹${WorkRates.format(remember(profileVersion, wt) { viewModel.rateForWorkType(wt) })}/${WorkRates.unit(wt)}") },
+                                        text = { Text(if(!WorkRates.isTrolley(wt) && viewModel.bighaMode) "${L(wt)} · ${L("Bigha")}" else "${L(wt)} · ₹${WorkRates.format(remember(profileVersion, wt) { viewModel.rateForWorkType(wt) })}/${WorkRates.unit(wt)}") },
                                         onClick = {
                                             if (wt != timerWorkType) {
                                                 viewModel.setTimerWorkType(wt)
@@ -227,14 +240,16 @@ fun HomeScreen(viewModel: TractorViewModel) {
                         }
 
                         OutlinedTextField(
-                            value = rateInput,
+                            value = if(areaMode) areaRateInput else rateInput,
                             onValueChange = { input ->
-                                rateInput = input
-                                input.toDoubleOrNull()?.takeIf(WorkRates::isValid)?.let(viewModel::setTimerRate)
+                                if(areaMode) { areaRateInput=input; areaRateEdited=true } else {
+                                    rateInput=input
+                                    input.toDoubleOrNull()?.takeIf(WorkRates::isValid)?.let(viewModel::setTimerRate)
+                                }
                             },
-                            isError = !rateValid,
+                            isError = if(areaMode) areaRate==null && areaRateInput.isNotBlank() else !rateValid,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            label = { Text("₹/${WorkRates.unit(timerWorkType)}") },
+                            label = { Text("₹/${WorkRates.unit(timerWorkType,areaMode)}") },
                             modifier = Modifier.weight(1f),
                             singleLine = true
                         )
@@ -255,6 +270,12 @@ fun HomeScreen(viewModel: TractorViewModel) {
                         if (bill.isFinite()) {
                             Spacer(Modifier.height(12.dp))
                             Text("${countInput} × ₹${WorkRates.format(rateInput.toDouble())} = ₹${WorkRates.format(bill)}",fontSize=22.sp,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
+                        }
+                    } else if(areaMode) {
+                        OutlinedTextField(value=areaInput,onValueChange={areaInput=it},label={Text(L("Bigha quantity"))},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
+                        if(areaValid) {
+                            val bill=WorkRates.bill(0,areaRate!!,areaBigha=areaValue!!)
+                            if(bill.isFinite()) Text("${WorkRates.format(areaValue!!)} × ₹${WorkRates.format(areaRate!!)} = ₹${WorkRates.format(bill)}",fontSize=22.sp,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary,modifier=Modifier.padding(top=12.dp))
                         }
                     } else {
                     // Timer Display
@@ -295,7 +316,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
                             ) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null)
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Start", fontSize = 16.sp)
+                                Text(L("Start"), fontSize = 16.sp)
                             }
                         } else {
                             Button(
@@ -305,7 +326,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
                             ) {
                                 Icon(Icons.Default.Pause, contentDescription = null)
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Pause", fontSize = 16.sp)
+                                Text(L("Pause"), fontSize = 16.sp)
                             }
                         }
 
@@ -315,7 +336,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Reset", fontSize = 16.sp)
+                            Text(L("Reset"), fontSize = 16.sp)
                         }
                     }
 
@@ -323,14 +344,18 @@ fun HomeScreen(viewModel: TractorViewModel) {
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Button(
-                        onClick = { showSaveDialog = true },
-                        enabled = rateValid && (if(trolleyMode) validCount && WorkRates.bill(0,timerRate,timerTrolleyCount).isFinite() else timerSeconds > 0),
+                        onClick = {
+                            savedArea=if(areaMode) areaValue ?: 0.0 else 0.0
+                            savedAreaRate=if(areaMode) areaRate ?: 0.0 else 0.0
+                            showSaveDialog=true
+                        },
+                        enabled = if(areaMode) areaValid && WorkRates.bill(0,areaRate ?: 0.0,areaBigha=areaValue ?: 0.0).isFinite() else rateValid && (if(trolleyMode) validCount && WorkRates.bill(0,timerRate,timerTrolleyCount).isFinite() else timerSeconds>0),
                         colors = ButtonDefaults.buttonColors(containerColor = HarvestYellow, contentColor = Color.Black),
                         modifier = Modifier.fillMaxWidth().height(50.dp)
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(if(trolleyMode) "Save Trolley to Hisab" else "Save Timer to Hisab", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(L(if(trolleyMode) "Save Trolley to Hisab" else if(areaMode) "Save Bigha to Hisab" else "Save Timer to Hisab"), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -343,8 +368,10 @@ fun HomeScreen(viewModel: TractorViewModel) {
             elapsedSeconds = timerSeconds,
             workType = timerWorkType,
             customName = timerCustomName,
-            rate = timerRate,
-            trolleyCount = if(trolleyMode) timerTrolleyCount else 0,
+            rate = if(savedArea>0) savedAreaRate else timerRate,
+            areaBigha = savedArea,
+            trolleyCount = if(trolleyMode && savedArea==0.0) timerTrolleyCount else 0,
+            onSaved = { if(savedArea>0) areaInput="" },
             onDismiss = { showSaveDialog = false }
         )
     }
@@ -371,13 +398,13 @@ fun SummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = title, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontWeight = FontWeight.Medium)
+                Text(text = L(title), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontWeight = FontWeight.Medium)
                 Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(text = value, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             Spacer(modifier = Modifier.height(4.dp))
-            Text(text = subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+            Text(text = L(subtitle), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
         }
     }
 }
@@ -390,6 +417,8 @@ fun SaveTimerDialog(
     customName: String = "",
     rate: Double,
     trolleyCount: Int = 0,
+    areaBigha: Double = 0.0,
+    onSaved: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var customWorkName by rememberSaveable { mutableStateOf(customName) }
@@ -408,58 +437,58 @@ fun SaveTimerDialog(
     val paidValue = HisabInput.amount(paidAmount,true)
     val counted = trolleyCount > 0
     val resolvedWorkType = WorkRates.resolveType(workType,customWorkName)
-    val totalMinutes = if (counted) 0 else ((elapsedSeconds + 59) / 60).toInt() // round up
-    val calculatedBill = WorkRates.bill(totalMinutes,rate,trolleyCount)
+    val totalMinutes = if (counted || areaBigha>0) 0 else ((elapsedSeconds + 59) / 60).toInt() // round up
+    val calculatedBill = WorkRates.bill(totalMinutes,rate,trolleyCount,areaBigha)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if(counted) "Save Trolley to Hisab" else "Save Timer Work to Hisab") },
+        title = { Text(L(if(counted) "Save Trolley to Hisab" else if(areaBigha>0) "Save Bigha to Hisab" else "Save Timer Work to Hisab")) },
         text = {
             Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if(counted) "$trolleyCount trolley × ₹${WorkRates.format(rate)} = ₹${WorkRates.format(calculatedBill)}" else "Duration: ${totalMinutes / 60}h ${totalMinutes % 60}m | Bill: ₹$calculatedBill", fontWeight = FontWeight.Bold, color = ForestGreen)
+                Text(if(counted) "$trolleyCount trolley × ₹${WorkRates.format(rate)} = ₹${WorkRates.format(calculatedBill)}" else if(areaBigha>0) "${WorkRates.format(areaBigha)} bigha × ₹${WorkRates.format(rate)} = ₹${WorkRates.format(calculatedBill)}" else "Duration: ${totalMinutes / 60}h ${totalMinutes % 60}m | Bill: ₹$calculatedBill", fontWeight = FontWeight.Bold, color = ForestGreen)
                 if (workType == WorkRates.CUSTOM) {
                     CustomWorkNameField(viewModel,customWorkName,{customWorkName=it},isError=formError.isNotBlank() && resolvedWorkType==null)
-                } else Text("Work: $workType",style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.SemiBold)
+                } else Text("${L("Work")}: ${L(workType)}",style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.SemiBold)
                 FarmerContactFields(
                     viewModel, farmerName, village, mobile,
                     onChange = { n, v, m -> farmerName=n; village=v; mobile=m },
                     nameError = formError.isNotBlank() && farmerName.isBlank()
                 )
                 LedgerDateField("Work date",workDate){workDate=it}
-                OutlinedTextField(value = paidAmount, onValueChange = { paidAmount = it }, label = { Text("Paid Amount (₹) · optional") }, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal), isError=paidValue==null, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = paidAmount, onValueChange = { paidAmount = it }, label = { Text(L("Paid Amount (₹) · optional")) }, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal), isError=paidValue==null, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                 if ((paidValue ?: 0.0)>0) LedgerDateField("Payment date",paymentDate){paymentDate=it}
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Mode:")
+                    Text(L("Mode:"))
                     RadioButton(selected = paymentMode == "Cash", onClick = { paymentMode = "Cash" })
-                    Text("Cash")
+                    Text(L("Cash"))
                     RadioButton(selected = paymentMode == "UPI", onClick = { paymentMode = "UPI" })
-                    Text("Online")
+                    Text(L("Online"))
                 }
                 FieldEvidenceEditor(fieldPhoto, fieldLocation,{ fieldPhoto=it },{ fieldLocation=it },{ evidenceBusy=it })
             }
         },
         confirmButton = {
             Column(horizontalAlignment=Alignment.End) {
-                if(formError.isNotBlank()) Text(formError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(bottom=6.dp))
+                if(formError.isNotBlank()) Text(L(formError),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(bottom=6.dp))
                 Button(onClick={
                     if(farmerName.isBlank()) { formError="किसान का नाम लिखें।"; return@Button }
                     val actualWorkType = resolvedWorkType ?: run { formError="Custom काम का अलग नाम लिखें।"; return@Button }
                     val paid = paidValue
                     if(paid==null) { formError="भुगतान की सही रकम लिखें, या खाली छोड़ें।"; return@Button }
-                    if(!calculatedBill.isFinite() || (counted && !WorkRates.validCount(trolleyCount)) || (!counted && totalMinutes<=0)) { formError="काम की सही संख्या, समय और रेट जांचें।"; return@Button }
+                    if(!calculatedBill.isFinite() || !WorkRates.validQuantity(actualWorkType,totalMinutes,trolleyCount,areaBigha)) { formError="काम की सही संख्या, समय और रेट जांचें।"; return@Button }
                     if(viewModel.addEntry(farmerName=farmerName,village=village,mobileNumber=mobile,
                         workType=actualWorkType,date=workDate,durationMinutes=totalMinutes,ratePerHour=rate,
-                        paidAmount=paid,paymentMode=paymentMode,notes=if(counted) "Saved from Trolley Count" else "Saved from Live Timer",
-                        paymentDate=paymentDate,trolleyCount=trolleyCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation)) {
+                        paidAmount=paid,paymentMode=paymentMode,notes=if(counted) "Saved from Trolley Count" else if(areaBigha>0) "Saved from Bigha billing" else "Saved from Live Timer",
+                        paymentDate=paymentDate,trolleyCount=trolleyCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation,areaBigha=areaBigha)) {
                         if(workType==WorkRates.CUSTOM) viewModel.setTimerCustomName(actualWorkType)
-                        viewModel.resetTimer(); onDismiss()
+                        viewModel.resetTimer(); onSaved(); onDismiss()
                     } else formError=viewModel.message.value.ifBlank { "हिसाब save नहीं हुआ। दोबारा कोशिश करें।" }
-                },enabled=!evidenceBusy,colors=ButtonDefaults.buttonColors(containerColor=ForestGreen)) { Text("Save Entry") }
+                },enabled=!evidenceBusy,colors=ButtonDefaults.buttonColors(containerColor=ForestGreen)) { Text(L("Save Entry")) }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(L("Cancel")) }
         }
     )
 }

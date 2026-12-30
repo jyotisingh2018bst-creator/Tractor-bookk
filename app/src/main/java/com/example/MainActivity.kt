@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.ui.L
 import android.os.Bundle
 import android.net.Uri
 import androidx.fragment.app.FragmentActivity
@@ -24,6 +25,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.MainScreen
+import com.example.ui.LocalAppLanguage
+import com.example.ui.screens.AppLanguageSelector
 import com.example.ui.theme.TractorBookTheme
 import com.example.viewmodel.TractorViewModel
 import kotlinx.coroutines.launch
@@ -41,6 +44,8 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         setContent {
             TractorBookTheme {
+                val language by viewModel.appLanguage.collectAsState()
+                CompositionLocalProvider(LocalAppLanguage provides language) {
                 val configured by viewModel.configured.collectAsState()
                 val user by viewModel.user.collectAsState()
                 val ready by viewModel.dataReady.collectAsState()
@@ -84,6 +89,8 @@ class MainActivity : FragmentActivity() {
                             Spacer(Modifier.height(22.dp))
                             Text("Tractor Book", fontSize = 31.sp, fontWeight = FontWeight.ExtraBold)
                             Text("Cloud • आपका हिसाब, हर फोन पर", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(16.dp))
+                            AppLanguageSelector(viewModel)
                             Spacer(Modifier.height(24.dp))
                             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
                                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -96,19 +103,19 @@ class MainActivity : FragmentActivity() {
                                         }
                                         Text("आपके पुराने रिकॉर्ड नहीं मिटाए जाएंगे।", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     } else if (user == null) {
-                                        Text("Google से लॉगिन करें", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                        Text(L("Google से लॉगिन करें"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                         Text("उसी Gmail account से हर बार अपना सुरक्षित cloud हिसाब खोलें।")
                                         Button(onClick = { viewModel.signIn(this@MainActivity) }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                                            if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White) else Text("G   Continue with Google")
+                                            if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White) else Text(L("G   Continue with Google"))
                                         }
                                     } else {
                                         Text("Cloud restore", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                         Text(user?.email.orEmpty())
-                                        Text(status)
+                                        Text(L(status))
                                         Text("पहली बार सही cloud डेटा मिलने तक कोई खाली हिसाब save नहीं होगा।")
                                         if (busy || status == "Connecting to cloud…") LinearProgressIndicator(Modifier.fillMaxWidth())
-                                        OutlinedButton(onClick = viewModel::manualSyncCloud, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Retry sync") }
-                                        TextButton(onClick = { viewModel.logout(this@MainActivity) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Log out") }
+                                        OutlinedButton(onClick = viewModel::manualSyncCloud, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(L("Retry sync")) }
+                                        TextButton(onClick = { viewModel.logout(this@MainActivity) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(L("Log out")) }
                                     }
                                     if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
                                 }
@@ -116,13 +123,14 @@ class MainActivity : FragmentActivity() {
                             if (legacyCount > 0) {
                                 Spacer(Modifier.height(15.dp))
                                 Text("इस फोन पर $legacyCount पुराने रिकॉर्ड मिले।")
-                                OutlinedButton(onClick = { oldBackup.launch("tractor-book-legacy-backup.json") }, modifier = Modifier.fillMaxWidth()) { Text("Export old records safely") }
+                                OutlinedButton(onClick = { oldBackup.launch("tractor-book-legacy-backup.json") }, modifier = Modifier.fillMaxWidth()) { Text(L("Export old records safely")) }
                             }
                             Spacer(Modifier.height(14.dp))
                             Icon(Icons.Default.Cloud, null, tint = MaterialTheme.colorScheme.primary)
                             Text("Google account • Private cloud ledger", style = MaterialTheme.typography.labelMedium)
                         }
                     }
+                }
                 }
             }
         }

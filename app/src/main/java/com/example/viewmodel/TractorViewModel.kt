@@ -14,6 +14,7 @@ import com.example.data.CloudConfig
 import com.example.data.FirestoreSyncManager
 import com.example.data.TractorRepository
 import com.example.data.WorkEntryEntity
+import com.example.data.AppLanguages
 import com.example.data.WorkRates
 import com.example.data.PaymentEvent
 import com.example.data.FarmerPayments
@@ -92,6 +93,15 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     private val _settingsVersion = MutableStateFlow(0)
     val settingsVersion = _settingsVersion.asStateFlow()
     private val prefs = app.getSharedPreferences("verified_cloud_local", Context.MODE_PRIVATE)
+    private val _appLanguage = MutableStateFlow(prefs.getString("app_language","hi")?.takeIf { it in AppLanguages.names } ?: "hi")
+    val appLanguage = _appLanguage.asStateFlow()
+    fun setAppLanguage(code: String) {
+        if(code in AppLanguages.names) {
+            prefs.edit().putString("app_language",code).apply()
+            _appLanguage.value=code
+        }
+    }
+
     private var activeUid: String? = null
     private var profile: Map<String, Any> = emptyMap()
     private fun change(key: String, v: Any) { profile = profile + (key to v); _settingsVersion.value++ }
@@ -110,6 +120,17 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     var defaultRate: Double
         get() = (profile["defaultRate"] as? Number)?.toDouble() ?: 1000.0
         set(v) = change("defaultRate", v)
+    val bighaMode: Boolean get() = profile["bighaMode"] as? Boolean ?: false
+    val bighaRate: Double? get() = (profile["bighaRate"] as? Number)?.toDouble()?.takeIf(WorkRates::isValid)
+    fun saveBighaSettings(enabled: Boolean, rate: Double?) {
+        val uid=activeUid ?: return
+        if(rate!=null && !WorkRates.isValid(rate)) { reportMessage("Enter a valid bigha rate."); return }
+        if(enabled!=bighaMode && (_isTimerRunning.value || _timerSeconds.value>0)) { reportMessage("पहले चालू टाइमर का हिसाब save या reset करें।"); return }
+        val data=mapOf<String,Any>("bighaMode" to enabled,"bighaRate" to (rate ?: -1.0))
+        profile=profile+data; _settingsVersion.value++
+        val task=cloud.saveProfile(uid,data); profilePending=true; refreshStatus()
+        task.addOnFailureListener { if(activeUid==uid) { failed=true; refreshStatus(); reportMessage("Billing settings sync failed: ${it.localizedMessage}") } }
+    }
     fun rateForWorkType(type: String): Double = WorkRates.rate(type, profile["workRates"] as? Map<*, *>, defaultRate)
     fun workRateDefaults(): Map<String, Double> = WorkRates.defaults.keys.associateWith(::rateForWorkType)
     fun saveWorkRates(rates: Map<String, Double>) {
@@ -404,14 +425,14 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     fun pauseTimer() { _isTimerRunning.value = false; timerJob?.cancel() }
     fun resetTimer() { pauseTimer(); _timerSeconds.value = 0; _timerTrolleyCount.value = 1 }
     private fun newId(): Long = (SecureRandom().nextLong() and Long.MAX_VALUE).coerceAtLeast(1)
-    fun addEntry(farmerName: String,village: String,mobileNumber: String,workType: String,date: Long,durationMinutes: Int,ratePerHour: Double,paidAmount: Double,paymentMode: String,notes: String,paymentDate: Long = date,trolleyCount: Int = 0,fieldPhoto: String = "",fieldLocation: String = ""): Boolean {
+    fun addEntry(farmerName: String,village: String,mobileNumber: String,workType: String,date: Long,durationMinutes: Int,ratePerHour: Double,paidAmount: Double,paymentMode: String,notes: String,paymentDate: Long = date,trolleyCount: Int = 0,fieldPhoto: String = "",fieldLocation: String = "",areaBigha: Double = 0.0): Boolean {
         val uid = activeUid ?: run { _message.value = "Google login required."; return false }
-        if (farmerName.isBlank() || durationMinutes < 0 || !ratePerHour.isFinite() || ratePerHour < 0 || !paidAmount.isFinite() || paidAmount < 0 || (if (WorkRates.isTrolley(workType)) !WorkRates.validCount(trolleyCount) else trolleyCount != 0 || durationMinutes <= 0)) { _message.value = "किसान का नाम, समय/ट्रॉली संख्या, रेट और भुगतान जांचें।"; return false }
+        if (farmerName.isBlank() || durationMinutes < 0 || !ratePerHour.isFinite() || ratePerHour < 0 || !paidAmount.isFinite() || paidAmount < 0 || !WorkRates.validQuantity(workType,durationMinutes,trolleyCount,areaBigha)) { _message.value = "किसान का नाम, समय/ट्रॉली संख्या, रेट और भुगतान जांचें।"; return false }
         if (!WorkRates.validNewType(workType)) { _message.value = "Custom काम का सही नाम लिखें या सूची से Work Type चुनें।"; return false }
         if (!FieldEvidence.valid(fieldPhoto,fieldLocation)) { _message.value = "खेत की फोटो या लोकेशन सही नहीं है।"; return false }
-        val bill = WorkRates.bill(durationMinutes,ratePerHour,trolleyCount)
+        val bill = WorkRates.bill(durationMinutes,ratePerHour,trolleyCount,areaBigha)
         if (!bill.isFinite()) { _message.value = "Invalid bill amount."; return false }
-        val e = WorkEntryEntity(newId(),farmerName.trim(),village.trim(),mobileNumber.trim(),workType,date,if(trolleyCount>0) 0 else durationMinutes,ratePerHour,bill,paidAmount,paymentMode,notes,trolleyCount=trolleyCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation)
+        val e = WorkEntryEntity(newId(),farmerName.trim(),village.trim(),mobileNumber.trim(),workType,date,if(trolleyCount>0) 0 else durationMinutes,ratePerHour,bill,paidAmount,paymentMode,notes,trolleyCount=trolleyCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation,areaBigha=areaBigha)
         val draft = PendingHisabStore.Draft(e,if (paidAmount > 0) listOf(PaymentEvent.create(paidAmount,paymentMode,paymentDate)) else emptyList())
         try {
             if (!pendingStore.put(uid,draft)) { _message.value = "फोन में हिसाब save नहीं हुआ। Storage जांचें।"; return false }
@@ -486,17 +507,18 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         list.forEach { e -> arr.put(JSONObject().apply {
             put("id",e.id); put("farmerName",e.farmerName); put("village",e.village); put("mobileNumber",e.mobileNumber)
             put("workType",e.workType); put("date",e.date); put("durationMinutes",e.durationMinutes); put("ratePerHour",e.ratePerHour); put("trolleyCount",e.trolleyCount)
+            if (version >= 6) put("areaBigha",e.areaBigha)
             if (version >= 5) { put("fieldPhoto",e.fieldPhoto); put("fieldLocation",e.fieldLocation) }
             if (version >= 3) put("payments",JSONArray(_histories.value[e.id].orEmpty().map { JSONObject(it.toMap()) }))
             put("totalBill",e.totalBill); put("paidAmount",e.paidAmount); put("paymentMode",e.paymentMode); put("notes",e.notes); put("timestamp",e.timestamp)
         }) }
         return JSONObject(p).put("format_version",version).put("entries",arr).apply { if (version>=3) put("dieselExpenses",JSONArray(_dieselExpenses.value.map { JSONObject(it.toMap()) })) }.toString(2)
     }
-    fun exportBackupJson(): String = exportList(entries.value, profileData() + ("workRates" to workRateDefaults()),5)
+    fun exportBackupJson(): String = exportList(entries.value, profileData() + ("workRates" to workRateDefaults()) + mapOf("bighaMode" to bighaMode,"bighaRate" to (bighaRate ?: -1.0)),6)
     private fun legacyProfile() = mapOf("ownerName" to legacy.ownerName,"ownerPhone" to legacy.ownerPhone,"tractorNumber" to legacy.tractorNumber,"upiId" to legacy.upiId,"defaultRate" to legacy.defaultRate)
     suspend fun exportLegacyBackupJson(): String = exportList(legacy.allEntries.first(),legacyProfile(),1)
     private fun legacyId(e: WorkEntryEntity): Long = FirestoreSyncManager.deterministicId("legacy:${e.id}:${e.timestamp}:${e.date}:${e.farmerName}:${e.village}:${e.mobileNumber}:${e.workType}:${e.durationMinutes}:${e.ratePerHour}")
-    private fun valid(e: WorkEntryEntity) = FieldEvidence.valid(e.fieldPhoto,e.fieldLocation) && e.farmerName.isNotBlank() && e.durationMinutes >= 0 && e.ratePerHour.isFinite() && e.ratePerHour >= 0 && e.totalBill.isFinite() && e.totalBill >= 0 && e.paidAmount.isFinite() && e.paidAmount >= 0 && (e.trolleyCount == 0 || (WorkRates.isTrolley(e.workType) && WorkRates.validCount(e.trolleyCount) && e.durationMinutes==0))
+    private fun valid(e: WorkEntryEntity) = FieldEvidence.valid(e.fieldPhoto,e.fieldLocation) && e.farmerName.isNotBlank() && e.durationMinutes >= 0 && e.ratePerHour.isFinite() && e.ratePerHour >= 0 && e.totalBill.isFinite() && e.totalBill >= 0 && e.paidAmount.isFinite() && e.paidAmount >= 0 && WorkRates.validQuantity(e.workType,e.durationMinutes,e.trolleyCount,e.areaBigha,allowLegacy=true)
     private fun importEntries(uid: String, list: List<WorkEntryEntity>, p: Map<String,Any>?, history: Map<Long,List<PaymentEvent>> = emptyMap(), expenses: List<DieselExpense> = emptyList()) {
         if (_busy.value) return
         require(list.all(::valid)) { "Backup has invalid records; nothing imported." }
@@ -529,7 +551,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
                 val o=arr.getJSONObject(i)
                 val e=WorkEntryEntity(o.optLong("id",0),o.getString("farmerName"),o.optString("village"),o.optString("mobileNumber"),
                     o.getString("workType"),o.getLong("date"),o.getInt("durationMinutes"),o.getDouble("ratePerHour"),
-                    o.getDouble("totalBill"),o.getDouble("paidAmount"),o.optString("paymentMode","Cash"),o.optString("notes"),o.optLong("timestamp",o.getLong("date")),o.optInt("trolleyCount",0),o.optString("fieldPhoto"),o.optString("fieldLocation"))
+                    o.getDouble("totalBill"),o.getDouble("paidAmount"),o.optString("paymentMode","Cash"),o.optString("notes"),o.optLong("timestamp",o.getLong("date")),o.optInt("trolleyCount",0),o.optString("fieldPhoto"),o.optString("fieldLocation"),o.optDouble("areaBigha",0.0))
                 require(valid(e)); if (version>=2 && e.id > 0) e else e.copy(id=legacyId(e))
             }
             val backupProfile = mutableMapOf<String, Any>("ownerName" to root.optString("ownerName"),"ownerPhone" to root.optString("ownerPhone"),"tractorNumber" to root.optString("tractorNumber"),"upiId" to root.optString("upiId"),"defaultRate" to root.optDouble("defaultRate",1000.0))
@@ -540,6 +562,8 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
                 }.toMap()
                 if (rates.isNotEmpty()) backupProfile["workRates"] = rates
             }
+            if(root.has("bighaMode")) backupProfile["bighaMode"] = root.optBoolean("bighaMode")
+            if(root.has("bighaRate")) backupProfile["bighaRate"] = root.optDouble("bighaRate",-1.0).takeIf { it.isFinite() } ?: -1.0
             val history = list.indices.associate { i ->
                 val a = arr.getJSONObject(i).optJSONArray("payments") ?: JSONArray()
                 list[i].id to (0 until a.length()).map { j -> val o=a.getJSONObject(j); PaymentEvent.parse(o.keys().asSequence().associateWith { o.get(it) }) ?: error("Invalid payment") }

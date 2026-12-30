@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.L
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -32,7 +33,7 @@ fun CustomWorkNameField(
         OutlinedTextField(
             value=name,
             onValueChange={ if(it.length<=WorkRates.MAX_CUSTOM_NAME || it.length<name.length) onNameChange(it) },
-            label={Text("Custom काम का नाम *")},
+            label={Text(L("Custom काम का नाम *"))},
             placeholder={Text("जैसे Jutai, Leveling")},
             singleLine=true,
             modifier=Modifier.fillMaxWidth(),

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.L
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
@@ -102,7 +103,7 @@ fun AppLockScreen(viewModel: TractorViewModel, onUnlocked: () -> Unit) {
                 ) {
                     Icon(Icons.Default.Fingerprint, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Unlock with Fingerprint", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(L("Unlock with Fingerprint"), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
 
                 Divider()
@@ -133,7 +134,7 @@ fun AppLockScreen(viewModel: TractorViewModel, onUnlocked: () -> Unit) {
                     colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
-                    Text("Unlock with PIN", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(L("Unlock with PIN"), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

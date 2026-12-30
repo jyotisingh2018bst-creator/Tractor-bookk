@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.L
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -180,11 +181,11 @@ fun FieldEvidenceEditor(photo: String, location: String, onPhoto: (String)->Unit
     }
     val position=remember(location) { FieldEvidence.Position.parse(location) }
     HorizontalDivider()
-    Text("खेत की फोटो और लोकेशन",fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleSmall)
+    Text(L("खेत की फोटो और लोकेशन"),fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleSmall)
     Text("Optional • इसी हिसाब के साथ Cloud में सुरक्षित",style=MaterialTheme.typography.bodySmall)
     if(photo.isNotEmpty()) {
         EvidencePhoto(photo)
-        TextButton(onClick={onPhoto("")},enabled=!busy) { Text("फोटो हटाएँ") }
+        TextButton(onClick={onPhoto("")},enabled=!busy) { Text(L("फोटो हटाएँ")) }
     }
     OutlinedButton(onClick={
         try { camera.launch(null) } catch(e: Exception) { message="Camera उपलब्ध नहीं है। Gallery से फोटो चुनें।" }
@@ -194,11 +195,11 @@ fun FieldEvidenceEditor(photo: String, location: String, onPhoto: (String)->Unit
     OutlinedButton(onClick={
         try { gallery.launch("image/*") } catch(e:Exception) { message="Gallery नहीं खुली।" }
     },modifier=Modifier.fillMaxWidth(),enabled=!busy) {
-        Icon(Icons.Default.Photo,null,Modifier.size(18.dp)); Spacer(Modifier.width(8.dp));Text("Gallery से चुनें")
+        Icon(Icons.Default.Photo,null,Modifier.size(18.dp)); Spacer(Modifier.width(8.dp));Text(L("Gallery से चुनें"))
     }
     if(position!=null) {
         Text("GPS: ${positionLabel(position)}",style=MaterialTheme.typography.bodySmall)
-        TextButton(onClick={onLocation("")},enabled=!busy) { Text("लोकेशन हटाएँ") }
+        TextButton(onClick={onLocation("")},enabled=!busy) { Text(L("लोकेशन हटाएँ")) }
     }
     OutlinedButton(onClick={
         if(context.hasLocationPermission()) findLocation()
@@ -220,7 +221,7 @@ fun FieldEvidenceSummary(photo: String, location: String) {
     if(photo.isEmpty() && position==null) return
     Column(Modifier.fillMaxWidth().padding(top=8.dp)) {
         if(photo.isNotEmpty()) TextButton(onClick={showPhoto=true}) {
-            Icon(Icons.Default.Photo,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("खेत की फोटो देखें")
+            Icon(Icons.Default.Photo,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(L("खेत की फोटो देखें"))
         }
         if(position!=null) {
             Text("GPS: ${positionLabel(position)}",style=MaterialTheme.typography.bodySmall)
@@ -228,9 +229,9 @@ fun FieldEvidenceSummary(photo: String, location: String) {
                 val q="${position.lat},${position.lng}"
                 val opened=runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("geo:$q?q=$q"))) }.isSuccess
                 if(!opened) mapError=runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://maps.google.com/?q=$q"))) }.isFailure
-            }) { Icon(Icons.Default.LocationOn,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("Maps में खेत देखें") }
+            }) { Icon(Icons.Default.LocationOn,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(L("Maps में खेत देखें")) }
         }
         if(mapError) Text("Maps उपलब्ध नहीं है।",style=MaterialTheme.typography.bodySmall)
     }
-    if(showPhoto) AlertDialog(onDismissRequest={showPhoto=false},title={Text("खेत की फोटो")},text={EvidencePhoto(photo)},confirmButton={TextButton(onClick={showPhoto=false}){Text("बंद करें")}})
+    if(showPhoto) AlertDialog(onDismissRequest={showPhoto=false},title={Text(L("खेत की फोटो"))},text={EvidencePhoto(photo)},confirmButton={TextButton(onClick={showPhoto=false}){Text(L("बंद करें"))}})
 }

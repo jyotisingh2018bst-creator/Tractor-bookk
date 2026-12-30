@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.L
 import android.content.Intent
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.background
@@ -27,6 +28,8 @@ import com.example.data.WorkEntryEntity
 import com.example.data.quantityLabel
 import com.example.data.rateUnit
 import com.example.data.isCountedTrolley
+import com.example.data.isBigha
+import com.example.data.WorkRates
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.HarvestYellow
 import com.example.utils.PdfGenerator
@@ -40,6 +43,7 @@ data class FarmerSummary(
     val entries: List<WorkEntryEntity>,
     val totalMinutes: Int,
     val totalTrolleys: Long,
+    val totalBigha: Double,
     val totalBill: Double,
     val totalPaid: Double,
     val totalBakaya: Double
@@ -70,6 +74,7 @@ fun KisanScreen(viewModel: TractorViewModel) {
             entries = list,
             totalMinutes = totalMins,
             totalTrolleys = list.sumOf { it.trolleyCount.toLong() },
+            totalBigha = list.sumOf { it.areaBigha },
             totalBill = bill,
             totalPaid = paid,
             totalBakaya = bill - paid
@@ -98,11 +103,11 @@ fun KisanScreen(viewModel: TractorViewModel) {
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("Kisan Khata (Farmer Ledgers)", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(L("Kisan Khata (Farmer Ledgers)"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Kisan ya Gaon khojo...") },
+                        placeholder = { Text(L("Kisan ya Gaon khojo...")) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
@@ -126,7 +131,7 @@ fun KisanScreen(viewModel: TractorViewModel) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Default.People, contentDescription = null, modifier = Modifier.size(64.dp), tint = Color.Gray)
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Koi Kisan Khata nahi hai", color = Color.Gray, fontSize = 16.sp)
+                        Text(L("Koi Kisan Khata nahi hai"), color = Color.Gray, fontSize = 16.sp)
                     }
                 }
             } else {
@@ -200,16 +205,17 @@ fun FarmerSummaryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("Total Time", fontSize = 11.sp, color = Color.Gray)
+                    Text(L("Total Time"), fontSize = 11.sp, color = Color.Gray)
                     Text("${hours}h ${mins}m", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    if (summary.totalBigha > 0) Text("${WorkRates.format(summary.totalBigha)} ${L("Bigha")}",fontSize=11.sp,fontWeight=FontWeight.SemiBold)
                     if (summary.totalTrolleys > 0) Text("${summary.totalTrolleys} trolley",fontSize=11.sp,fontWeight=FontWeight.SemiBold)
                 }
                 Column {
-                    Text("Total Bill", fontSize = 11.sp, color = Color.Gray)
+                    Text(L("Total Bill"), fontSize = 11.sp, color = Color.Gray)
                     Text("₹${summary.totalBill}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ForestGreen)
                 }
                 Column {
-                    Text("Total Paid", fontSize = 11.sp, color = Color.Gray)
+                    Text(L("Total Paid"), fontSize = 11.sp, color = Color.Gray)
                     Text("₹${summary.totalPaid}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
 
@@ -385,20 +391,21 @@ fun FarmerKhataDetailScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Ledger Summary", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ForestGreen)
+                        Text(L("Ledger Summary"), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ForestGreen)
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Village: ${summary.village.ifEmpty { "N/A" }}", fontSize = 13.sp)
-                        Text("Mobile: ${contact?.mobile?.ifBlank { "N/A" } ?: "N/A"}", fontSize = 13.sp)
+                        Text("${L("Village")}: ${summary.village.ifEmpty { "N/A" }}", fontSize = 13.sp)
+                        Text("${L("Mobile number")}: ${contact?.mobile?.ifBlank { "N/A" } ?: "N/A"}", fontSize = 13.sp)
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Total Time: ${hours}h ${mins}m", fontWeight = FontWeight.SemiBold)
-                            Text("Total Bill: ₹${summary.totalBill}", fontWeight = FontWeight.Bold, color = ForestGreen)
+                            Text("${L("Total Time")}: ${hours}h ${mins}m", fontWeight = FontWeight.SemiBold)
+                            Text("${L("Total Bill")}: ₹${summary.totalBill}", fontWeight = FontWeight.Bold, color = ForestGreen)
                         }
+                        if (summary.totalBigha>0) Text("${L("Total Bigha")}: ${WorkRates.format(summary.totalBigha)}",fontWeight=FontWeight.SemiBold)
                         if (summary.totalTrolleys>0) Text("Total Trolley: ${summary.totalTrolleys}",fontWeight=FontWeight.SemiBold)
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Paid: ₹${summary.totalPaid}", color = Color(0xFF16A34A))
-                            Text("Bakaya: ₹${summary.totalBakaya}", color = if (summary.totalBakaya > 0) Color(0xFFDC2626) else ForestGreen, fontWeight = FontWeight.Bold)
+                            Text("${L("Paid")}: ₹${summary.totalPaid}", color = Color(0xFF16A34A))
+                            Text("${L("Bakaya")}: ₹${summary.totalBakaya}", color = if (summary.totalBakaya > 0) Color(0xFFDC2626) else ForestGreen, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -413,7 +420,7 @@ fun FarmerKhataDetailScreen(
                 ) {
                     Icon(Icons.Default.Add,null)
                     Spacer(Modifier.width(8.dp))
-                    Text("इस किसान का नया हिसाब जोड़ें",fontWeight=FontWeight.Bold)
+                    Text(L("इस किसान का नया हिसाब जोड़ें"),fontWeight=FontWeight.Bold)
                 }
             }
 
@@ -426,7 +433,7 @@ fun FarmerKhataDetailScreen(
                     ) {
                         Icon(Icons.Default.Payments,null)
                         Spacer(Modifier.width(8.dp))
-                        Text("पैसा जमा करें",fontWeight=FontWeight.Bold)
+                        Text(L("पैसा जमा करें"),fontWeight=FontWeight.Bold)
                     }
                     if(pendingHisab) Text("नया हिसाब sync होने के बाद भुगतान जोड़ें।",style=MaterialTheme.typography.bodySmall)
                     else if(waitingPayment) Text("भुगतान दर्ज हो रहा है…",style=MaterialTheme.typography.bodySmall)
@@ -435,7 +442,7 @@ fun FarmerKhataDetailScreen(
             }
 
             item {
-                Text("Payment History • मिला हुआ पैसा",fontWeight=FontWeight.Bold,fontSize=16.sp)
+                Text(L("Payment History • मिला हुआ पैसा"),fontWeight=FontWeight.Bold,fontSize=16.sp)
             }
             items(receipts,key={ "receipt:" + it.key }) { receipt -> FarmerReceiptCard(receipt) }
             if(kotlin.math.abs(oldPaid)>0.005) item {
@@ -449,13 +456,14 @@ fun FarmerKhataDetailScreen(
             if(receipts.isEmpty() && kotlin.math.abs(oldPaid)<=0.005) item { Text("अभी कोई भुगतान दर्ज नहीं है।",style=MaterialTheme.typography.bodySmall) }
 
             item {
-                Text("Work-wise Breakdown", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(L("Work-wise Breakdown"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
 
             items(workBreakdown.toList()) { (workType, list) ->
                 val wMins = list.sumOf { it.durationMinutes }
                 val wCount = list.sumOf { it.trolleyCount.toLong() }
                 val wBill = list.sumOf { it.totalBill }
+                val wBigha = list.sumOf { it.areaBigha }
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = RoundedCornerShape(12.dp),
@@ -467,8 +475,8 @@ fun FarmerKhataDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text(workType, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text(if(wCount>0) "$wCount trolley" + if(wMins>0) " • old: ${wMins/60}h ${wMins%60}m" else "" else "${list.size} sessions • ${wMins / 60}h ${wMins % 60}m", fontSize = 12.sp, color = Color.Gray)
+                            Text(if(workType in WorkRates.types) L(workType) else workType, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(listOfNotNull(if(wCount>0) "$wCount trolley" else null,if(wBigha>0) "${WorkRates.format(wBigha)} bigha" else null,if(wMins>0 || wCount==0L && wBigha==0.0) "${wMins/60}h ${wMins%60}m" else null).joinToString(" • "), fontSize = 12.sp, color = Color.Gray)
                         }
                         Text("₹$wBill", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ForestGreen)
                     }
@@ -476,7 +484,7 @@ fun FarmerKhataDetailScreen(
             }
 
             item {
-                Text("Chronological History", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(L("Chronological History"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
 
             items(summary.entries.sortedByDescending { it.date }) { entry ->
@@ -492,11 +500,11 @@ fun FarmerKhataDetailScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(entry.workType, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(if(entry.workType in WorkRates.types) L(entry.workType) else entry.workType, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             Text(dateStr, fontSize = 12.sp, color = Color.Gray)
                         }
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text("${if(entry.isCountedTrolley) "Count" else "Time"}: ${entry.quantityLabel()} @ ₹${entry.ratePerHour}/${entry.rateUnit()}", fontSize = 12.sp)
+                        Text("${if(entry.isCountedTrolley) "Count" else if(entry.isBigha) "Bigha" else "Time"}: ${entry.quantityLabel()} @ ₹${entry.ratePerHour}/${entry.rateUnit()}", fontSize = 12.sp)
                         FieldEvidenceSummary(entry.fieldPhoto,entry.fieldLocation)
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

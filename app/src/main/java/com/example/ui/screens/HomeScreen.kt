@@ -40,6 +40,13 @@ fun HomeScreen(viewModel: TractorViewModel) {
     val timerSeconds by viewModel.timerSeconds.collectAsState()
     val timerWorkType by viewModel.timerWorkType.collectAsState()
     val timerRate by viewModel.timerRate.collectAsState()
+    val timerTrolleyCount by viewModel.timerTrolleyCount.collectAsState()
+    val trolleyMode = WorkRates.isTrolley(timerWorkType)
+    var countInput by remember { mutableStateOf(timerTrolleyCount.toString()) }
+    LaunchedEffect(timerTrolleyCount) {
+        if (countInput.toIntOrNull() != timerTrolleyCount) countInput = timerTrolleyCount.toString()
+    }
+    val validCount = countInput.toIntOrNull()?.let(WorkRates::validCount)==true
     var rateInput by remember { mutableStateOf(WorkRates.format(timerRate)) }
     LaunchedEffect(timerRate) {
         if (rateInput.toDoubleOrNull() != timerRate) rateInput = WorkRates.format(timerRate)
@@ -58,6 +65,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
     val totalCash = payments.filter { it.mode == "Cash" }.sumOf { it.amount }
     val totalUpi = payments.filter { it.mode == "UPI" }.sumOf { it.amount }
     val totalMinutes = entries.sumOf { it.durationMinutes }
+    val totalTrolleys = entries.sumOf { it.trolleyCount.toLong() }
     val totalHours = totalMinutes / 60
     val totalMinsRem = totalMinutes % 60
 
@@ -141,7 +149,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
                     SummaryCard(
                         title = "Kul Time Chala",
                         value = "${totalHours}h ${totalMinsRem}m",
-                        subtitle = "Total Running Time",
+                        subtitle = if (totalTrolleys > 0) "Timed jobs • $totalTrolleys trolley" else "Total Running Time",
                         icon = Icons.Default.Timer,
                         iconTint = HarvestYellow,
                         modifier = Modifier.weight(1f)
@@ -168,11 +176,11 @@ fun HomeScreen(viewModel: TractorViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Timer, contentDescription = null, tint = ForestGreen)
+                            Icon(if(trolleyMode) Icons.Default.LocalShipping else Icons.Default.Timer, contentDescription = null, tint = ForestGreen)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Live Work Timer", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(if(trolleyMode) "Trolley Count" else "Live Work Timer", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         }
-                        Badge(
+                        if (!trolleyMode) Badge(
                             containerColor = if (isTimerRunning) Color(0xFF16A34A) else Color(0xFF64748B)
                         ) {
                             Text(
@@ -193,6 +201,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
                         Box(modifier = Modifier.weight(1.5f)) {
                             OutlinedButton(
                                 onClick = { expandedWork = true },
+                                enabled = !isTimerRunning && timerSeconds == 0L,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(timerWorkType, maxLines = 2, fontSize = 13.sp)
@@ -201,7 +210,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
                             DropdownMenu(expanded = expandedWork, onDismissRequest = { expandedWork = false }) {
                                 workTypes.forEach { wt ->
                                     DropdownMenuItem(
-                                        text = { Text("$wt · ₹${WorkRates.format(remember(profileVersion, wt) { viewModel.rateForWorkType(wt) })}/hr") },
+                                        text = { Text("$wt · ₹${WorkRates.format(remember(profileVersion, wt) { viewModel.rateForWorkType(wt) })}/${WorkRates.unit(wt)}") },
                                         onClick = {
                                             if (wt != timerWorkType) {
                                                 viewModel.setTimerWorkType(wt)
@@ -222,7 +231,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
                             },
                             isError = !rateValid,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            label = { Text("Rate (₹/hr)") },
+                            label = { Text("₹/${WorkRates.unit(timerWorkType)}") },
                             modifier = Modifier.weight(1f),
                             singleLine = true
                         )
@@ -230,6 +239,17 @@ fun HomeScreen(viewModel: TractorViewModel) {
 
                     Spacer(modifier = Modifier.height(20.dp))
 
+                    if (trolleyMode) {
+                        TrolleyCountField(countInput,{ input ->
+                            countInput=input
+                            input.toIntOrNull()?.takeIf(WorkRates::validCount)?.let(viewModel::setTimerTrolleyCount)
+                        },Modifier.fillMaxWidth())
+                        val bill = if(validCount && rateValid) WorkRates.bill(0,rateInput.toDouble(),countInput.toInt()) else Double.NaN
+                        if (bill.isFinite()) {
+                            Spacer(Modifier.height(12.dp))
+                            Text("${countInput} × ₹${WorkRates.format(rateInput.toDouble())} = ₹${WorkRates.format(bill)}",fontSize=22.sp,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
+                        }
+                    } else {
                     // Timer Display
                     val hours = timerSeconds / 3600
                     val mins = (timerSeconds % 3600) / 60
@@ -292,17 +312,18 @@ fun HomeScreen(viewModel: TractorViewModel) {
                         }
                     }
 
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Button(
                         onClick = { showSaveDialog = true },
-                        enabled = timerSeconds > 60 && rateValid,
+                        enabled = rateValid && (if(trolleyMode) validCount && WorkRates.bill(0,timerRate,timerTrolleyCount).isFinite() else timerSeconds > 0),
                         colors = ButtonDefaults.buttonColors(containerColor = HarvestYellow, contentColor = Color.Black),
                         modifier = Modifier.fillMaxWidth().height(50.dp)
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Save Timer to Hisab", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(if(trolleyMode) "Save Trolley to Hisab" else "Save Timer to Hisab", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -315,6 +336,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
             elapsedSeconds = timerSeconds,
             workType = timerWorkType,
             rate = timerRate,
+            trolleyCount = if(trolleyMode) timerTrolleyCount else 0,
             onDismiss = { showSaveDialog = false }
         )
     }
@@ -358,6 +380,7 @@ fun SaveTimerDialog(
     elapsedSeconds: Long,
     workType: String,
     rate: Double,
+    trolleyCount: Int = 0,
     onDismiss: () -> Unit
 ) {
     var farmerName by remember { mutableStateOf("") }
@@ -368,15 +391,16 @@ fun SaveTimerDialog(
     var workDate by remember { mutableStateOf(System.currentTimeMillis()) }
     var paymentDate by remember { mutableStateOf(System.currentTimeMillis()) }
 
-    val totalMinutes = ((elapsedSeconds + 59) / 60).toInt() // round up
-    val calculatedBill = kotlin.math.round((totalMinutes / 60.0) * rate * 100.0) / 100.0
+    val counted = trolleyCount > 0
+    val totalMinutes = if (counted) 0 else ((elapsedSeconds + 59) / 60).toInt() // round up
+    val calculatedBill = WorkRates.bill(totalMinutes,rate,trolleyCount)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Save Timer Work to Hisab") },
+        title = { Text(if(counted) "Save Trolley to Hisab" else "Save Timer Work to Hisab") },
         text = {
             Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Duration: ${totalMinutes / 60}h ${totalMinutes % 60}m | Bill: ₹$calculatedBill", fontWeight = FontWeight.Bold, color = ForestGreen)
+                Text(if(counted) "$trolleyCount trolley × ₹${WorkRates.format(rate)} = ₹${WorkRates.format(calculatedBill)}" else "Duration: ${totalMinutes / 60}h ${totalMinutes % 60}m | Bill: ₹$calculatedBill", fontWeight = FontWeight.Bold, color = ForestGreen)
                 OutlinedTextField(value = farmerName, onValueChange = { farmerName = it }, label = { Text("Kisan Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = village, onValueChange = { village = it }, label = { Text("Village / Gaon") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -407,8 +431,9 @@ fun SaveTimerDialog(
                             ratePerHour = rate,
                             paidAmount = paidAmount.toDoubleOrNull() ?: 0.0,
                             paymentMode = paymentMode,
-                            notes = "Saved from Live Timer",
-                            paymentDate = paymentDate
+                            notes = if(counted) "Saved from Trolley Count" else "Saved from Live Timer",
+                            paymentDate = paymentDate,
+                            trolleyCount = trolleyCount
                         )
                         viewModel.resetTimer()
                         onDismiss()

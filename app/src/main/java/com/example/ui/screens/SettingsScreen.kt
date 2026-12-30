@@ -146,13 +146,13 @@ fun SettingsScreen(viewModel: TractorViewModel) {
             item {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
                     Column(Modifier.padding(18.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                        Text("Work type rates (₹/hr)",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-                        Text("Set your usual rates. New Hisab and Live Work Timer will use these; you can still change the rate for each job.",style=MaterialTheme.typography.bodySmall)
+                        Text("Work type rates",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                        Text("Hourly rates for all work, except Trolley which is charged per trolley. You can edit the rate for each job.",style=MaterialTheme.typography.bodySmall)
                         WorkRates.defaults.keys.forEach { type ->
                             val input = workRateInputs[type].orEmpty()
                             OutlinedTextField(
                                 value=input, onValueChange={ text -> ratesEditing=true; workRateInputs=workRateInputs + (type to text) },
-                                label={ Text(type) }, modifier=Modifier.fillMaxWidth(), singleLine=true,
+                                label={ Text("$type (₹/${WorkRates.unit(type)})") }, modifier=Modifier.fillMaxWidth(), singleLine=true,
                                 keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
                                 isError=input.toDoubleOrNull()?.let(WorkRates::isValid)!=true
                             )

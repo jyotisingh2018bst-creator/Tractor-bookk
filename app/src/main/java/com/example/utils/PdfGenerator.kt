@@ -5,6 +5,9 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import com.example.data.WorkEntryEntity
+import com.example.data.quantityLabel
+import com.example.data.rateUnit
+import com.example.data.WorkRates
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -78,7 +81,7 @@ object PdfGenerator {
         val tableHeaderPaint = Paint().apply { color = android.graphics.Color.parseColor("#1E293B"); textSize = 11f; isFakeBoldText = true }
         canvas.drawText("Date", 46f, y + 16f, tableHeaderPaint)
         canvas.drawText("Work Type", 130f, y + 16f, tableHeaderPaint)
-        canvas.drawText("Time", 260f, y + 16f, tableHeaderPaint)
+        canvas.drawText("Qty / Time", 260f, y + 16f, tableHeaderPaint)
         canvas.drawText("Rate", 340f, y + 16f, tableHeaderPaint)
         canvas.drawText("Total (₹)", 420f, y + 16f, tableHeaderPaint)
         canvas.drawText("Paid (₹)", 495f, y + 16f, tableHeaderPaint)
@@ -96,12 +99,13 @@ object PdfGenerator {
 
             val hours = entry.durationMinutes / 60
             val mins = entry.durationMinutes % 60
-            val timeStr = if (hours > 0) "${hours}h ${mins}m" else "${mins}m"
+            val timeStr = entry.quantityLabel()
 
             canvas.drawText(dateFormat.format(Date(entry.date)), 46f, y, rowPaint)
             canvas.drawText(entry.workType, 130f, y, rowPaint)
             canvas.drawText(timeStr, 260f, y, rowPaint)
-            canvas.drawText("₹${entry.ratePerHour}", 340f, y, rowPaint)
+            canvas.drawText("₹${WorkRates.format(entry.ratePerHour)}/${entry.rateUnit()}", 340f, y, rowPaint.apply { textSize=9f })
+            rowPaint.textSize=11f
             canvas.drawText("₹${entry.totalBill}", 420f, y, rowPaint)
             canvas.drawText("₹${entry.paidAmount}", 495f, y, rowPaint)
 
@@ -125,6 +129,9 @@ object PdfGenerator {
         y += 25f
         canvas.drawText("Total Paid: ₹$totalPaidSum", 50f, y, rowPaint)
         canvas.drawText("Bakaya: ₹$totalBakaya", 350f, y, Paint().apply { color = if (totalBakaya > 0) android.graphics.Color.RED else android.graphics.Color.parseColor("#1B5E20"); textSize = 13f; isFakeBoldText = true })
+
+        val totalTrolleyCount = entries.sumOf { it.trolleyCount.toLong() }
+        if (totalTrolleyCount>0) canvas.drawText("Total Trolley: $totalTrolleyCount",50f,y+20f,boldRowPaint)
 
         // Footer
         canvas.drawText("Authorized Signature / Tractor Book Digital Bill", 36f, 780f, subtitlePaint)

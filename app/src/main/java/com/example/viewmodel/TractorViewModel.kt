@@ -305,10 +305,13 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     val timerWorkType = _timerWorkType.asStateFlow()
     private val _timerRate = MutableStateFlow(WorkRates.defaults.getValue("Rotavator"))
     val timerRate = _timerRate.asStateFlow()
+    private val _timerTrolleyCount = MutableStateFlow(1)
+    val timerTrolleyCount = _timerTrolleyCount.asStateFlow()
+    fun setTimerTrolleyCount(count: Int) { if (WorkRates.validCount(count)) _timerTrolleyCount.value = count }
     private var timerJob: Job? = null
     private var timerRateEdited = false
     fun setTimerWorkType(workType: String) {
-        if (workType == _timerWorkType.value) return
+        if (workType == _timerWorkType.value || _isTimerRunning.value || _timerSeconds.value>0) return
         _timerWorkType.value = workType
         timerRateEdited = false
         _timerRate.value = rateForWorkType(workType)
@@ -317,7 +320,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         if (WorkRates.isValid(rate)) { timerRateEdited = true; _timerRate.value = rate }
     }
     fun startTimer() {
-        if (_isTimerRunning.value) return
+        if (_isTimerRunning.value || WorkRates.isTrolley(_timerWorkType.value)) return
         _isTimerRunning.value = true
         val start = android.os.SystemClock.elapsedRealtime()
         val initial = _timerSeconds.value
@@ -326,18 +329,19 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         }
     }
     fun pauseTimer() { _isTimerRunning.value = false; timerJob?.cancel() }
-    fun resetTimer() { pauseTimer(); _timerSeconds.value = 0 }
+    fun resetTimer() { pauseTimer(); _timerSeconds.value = 0; _timerTrolleyCount.value = 1 }
     private fun newId(): Long = (SecureRandom().nextLong() and Long.MAX_VALUE).coerceAtLeast(1)
-    fun addEntry(farmerName: String,village: String,mobileNumber: String,workType: String,date: Long,durationMinutes: Int,ratePerHour: Double,paidAmount: Double,paymentMode: String,notes: String,paymentDate: Long = date) {
+    fun addEntry(farmerName: String,village: String,mobileNumber: String,workType: String,date: Long,durationMinutes: Int,ratePerHour: Double,paidAmount: Double,paymentMode: String,notes: String,paymentDate: Long = date,trolleyCount: Int = 0) {
         val uid = activeUid ?: return
-        if (farmerName.isBlank() || durationMinutes < 0 || !ratePerHour.isFinite() || ratePerHour < 0 || !paidAmount.isFinite() || paidAmount < 0) { _message.value = "Invalid work record."; return }
-        val bill = kotlin.math.round(durationMinutes / 60.0 * ratePerHour * 100.0) / 100.0
-        val e = WorkEntryEntity(newId(),farmerName.trim(),village.trim(),mobileNumber.trim(),workType,date,durationMinutes,ratePerHour,bill,paidAmount,paymentMode,notes)
+        if (farmerName.isBlank() || durationMinutes < 0 || !ratePerHour.isFinite() || ratePerHour < 0 || !paidAmount.isFinite() || paidAmount < 0 || (if (WorkRates.isTrolley(workType)) !WorkRates.validCount(trolleyCount) else trolleyCount != 0)) { _message.value = "Invalid work record."; return }
+        val bill = WorkRates.bill(durationMinutes,ratePerHour,trolleyCount)
+        if (!bill.isFinite()) { _message.value = "Invalid bill amount."; return }
+        val e = WorkEntryEntity(newId(),farmerName.trim(),village.trim(),mobileNumber.trim(),workType,date,if(trolleyCount>0) 0 else durationMinutes,ratePerHour,bill,paidAmount,paymentMode,notes,trolleyCount=trolleyCount)
         observeWrite(uid, cloud.upload(uid,e,if (paidAmount > 0) listOf(PaymentEvent.create(paidAmount,paymentMode,paymentDate)) else emptyList()))
     }
     fun updateEntry(entry: WorkEntryEntity) {
         val uid = activeUid ?: return
-        if (entry.farmerName.isBlank() || entry.durationMinutes<0 || !entry.totalBill.isFinite() || entry.totalBill<0 || !entry.paidAmount.isFinite() || entry.paidAmount<0) { _message.value = "Invalid record."; return }
+        if (!valid(entry)) { _message.value = "Invalid record."; return }
         observeWrite(uid,cloud.updateDetails(uid,entry))
     }
     fun deleteEntry(entry: WorkEntryEntity) {
@@ -368,17 +372,17 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         val arr = JSONArray()
         list.forEach { e -> arr.put(JSONObject().apply {
             put("id",e.id); put("farmerName",e.farmerName); put("village",e.village); put("mobileNumber",e.mobileNumber)
-            put("workType",e.workType); put("date",e.date); put("durationMinutes",e.durationMinutes); put("ratePerHour",e.ratePerHour)
+            put("workType",e.workType); put("date",e.date); put("durationMinutes",e.durationMinutes); put("ratePerHour",e.ratePerHour); put("trolleyCount",e.trolleyCount)
             if (version >= 3) put("payments",JSONArray(_histories.value[e.id].orEmpty().map { JSONObject(it.toMap()) }))
             put("totalBill",e.totalBill); put("paidAmount",e.paidAmount); put("paymentMode",e.paymentMode); put("notes",e.notes); put("timestamp",e.timestamp)
         }) }
         return JSONObject(p).put("format_version",version).put("entries",arr).apply { if (version>=3) put("dieselExpenses",JSONArray(_dieselExpenses.value.map { JSONObject(it.toMap()) })) }.toString(2)
     }
-    fun exportBackupJson(): String = exportList(entries.value, profileData() + ("workRates" to workRateDefaults()),3)
+    fun exportBackupJson(): String = exportList(entries.value, profileData() + ("workRates" to workRateDefaults()),4)
     private fun legacyProfile() = mapOf("ownerName" to legacy.ownerName,"ownerPhone" to legacy.ownerPhone,"tractorNumber" to legacy.tractorNumber,"upiId" to legacy.upiId,"defaultRate" to legacy.defaultRate)
     suspend fun exportLegacyBackupJson(): String = exportList(legacy.allEntries.first(),legacyProfile(),1)
     private fun legacyId(e: WorkEntryEntity): Long = FirestoreSyncManager.deterministicId("legacy:${e.id}:${e.timestamp}:${e.date}:${e.farmerName}:${e.village}:${e.mobileNumber}:${e.workType}:${e.durationMinutes}:${e.ratePerHour}")
-    private fun valid(e: WorkEntryEntity) = e.farmerName.isNotBlank() && e.durationMinutes >= 0 && e.ratePerHour.isFinite() && e.ratePerHour >= 0 && e.totalBill.isFinite() && e.totalBill >= 0 && e.paidAmount.isFinite() && e.paidAmount >= 0
+    private fun valid(e: WorkEntryEntity) = e.farmerName.isNotBlank() && e.durationMinutes >= 0 && e.ratePerHour.isFinite() && e.ratePerHour >= 0 && e.totalBill.isFinite() && e.totalBill >= 0 && e.paidAmount.isFinite() && e.paidAmount >= 0 && (e.trolleyCount == 0 || (WorkRates.isTrolley(e.workType) && WorkRates.validCount(e.trolleyCount) && e.durationMinutes==0))
     private fun importEntries(uid: String, list: List<WorkEntryEntity>, p: Map<String,Any>?, history: Map<Long,List<PaymentEvent>> = emptyMap(), expenses: List<DieselExpense> = emptyList()) {
         if (_busy.value) return
         require(list.all(::valid)) { "Backup has invalid records; nothing imported." }
@@ -411,7 +415,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
                 val o=arr.getJSONObject(i)
                 val e=WorkEntryEntity(o.optLong("id",0),o.getString("farmerName"),o.optString("village"),o.optString("mobileNumber"),
                     o.getString("workType"),o.getLong("date"),o.getInt("durationMinutes"),o.getDouble("ratePerHour"),
-                    o.getDouble("totalBill"),o.getDouble("paidAmount"),o.optString("paymentMode","Cash"),o.optString("notes"),o.optLong("timestamp",o.getLong("date")))
+                    o.getDouble("totalBill"),o.getDouble("paidAmount"),o.optString("paymentMode","Cash"),o.optString("notes"),o.optLong("timestamp",o.getLong("date")),o.optInt("trolleyCount",0))
                 require(valid(e)); if (version>=2 && e.id > 0) e else e.copy(id=legacyId(e))
             }
             val backupProfile = mutableMapOf<String, Any>("ownerName" to root.optString("ownerName"),"ownerPhone" to root.optString("ownerPhone"),"tractorNumber" to root.optString("tractorNumber"),"upiId" to root.optString("upiId"),"defaultRate" to root.optDouble("defaultRate",1000.0))

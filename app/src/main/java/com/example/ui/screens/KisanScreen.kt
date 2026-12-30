@@ -20,6 +20,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.WorkEntryEntity
+import com.example.data.quantityLabel
+import com.example.data.rateUnit
+import com.example.data.isCountedTrolley
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.HarvestYellow
 import com.example.utils.PdfGenerator
@@ -32,6 +35,7 @@ data class FarmerSummary(
     val village: String,
     val entries: List<WorkEntryEntity>,
     val totalMinutes: Int,
+    val totalTrolleys: Long,
     val totalBill: Double,
     val totalPaid: Double,
     val totalBakaya: Double
@@ -59,6 +63,7 @@ fun KisanScreen(viewModel: TractorViewModel) {
             village = key.second,
             entries = list,
             totalMinutes = totalMins,
+            totalTrolleys = list.sumOf { it.trolleyCount.toLong() },
             totalBill = bill,
             totalPaid = paid,
             totalBakaya = bill - paid
@@ -192,6 +197,7 @@ fun FarmerSummaryCard(
                 Column {
                     Text("Total Time", fontSize = 11.sp, color = Color.Gray)
                     Text("${hours}h ${mins}m", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    if (summary.totalTrolleys > 0) Text("${summary.totalTrolleys} trolley",fontSize=11.sp,fontWeight=FontWeight.SemiBold)
                 }
                 Column {
                     Text("Total Bill", fontSize = 11.sp, color = Color.Gray)
@@ -371,6 +377,7 @@ fun FarmerKhataDetailScreen(
                             Text("Total Time: ${hours}h ${mins}m", fontWeight = FontWeight.SemiBold)
                             Text("Total Bill: ₹${summary.totalBill}", fontWeight = FontWeight.Bold, color = ForestGreen)
                         }
+                        if (summary.totalTrolleys>0) Text("Total Trolley: ${summary.totalTrolleys}",fontWeight=FontWeight.SemiBold)
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Paid: ₹${summary.totalPaid}", color = Color(0xFF16A34A))
@@ -386,6 +393,7 @@ fun FarmerKhataDetailScreen(
 
             items(workBreakdown.toList()) { (workType, list) ->
                 val wMins = list.sumOf { it.durationMinutes }
+                val wCount = list.sumOf { it.trolleyCount.toLong() }
                 val wBill = list.sumOf { it.totalBill }
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -399,7 +407,7 @@ fun FarmerKhataDetailScreen(
                     ) {
                         Column {
                             Text(workType, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text("${list.size} sessions • ${wMins / 60}h ${wMins % 60}m", fontSize = 12.sp, color = Color.Gray)
+                            Text(if(wCount>0) "$wCount trolley" + if(wMins>0) " • old: ${wMins/60}h ${wMins%60}m" else "" else "${list.size} sessions • ${wMins / 60}h ${wMins % 60}m", fontSize = 12.sp, color = Color.Gray)
                         }
                         Text("₹$wBill", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ForestGreen)
                     }
@@ -427,7 +435,7 @@ fun FarmerKhataDetailScreen(
                             Text(dateStr, fontSize = 12.sp, color = Color.Gray)
                         }
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text("Time: ${eHours}h ${eMins}m @ ₹${entry.ratePerHour}/hr", fontSize = 12.sp)
+                        Text("${if(entry.isCountedTrolley) "Count" else "Time"}: ${entry.quantityLabel()} @ ₹${entry.ratePerHour}/${entry.rateUnit()}", fontSize = 12.sp)
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Bill: ₹${entry.totalBill} | Paid: ₹${entry.paidAmount}", fontSize = 12.sp, fontWeight = FontWeight.Medium)

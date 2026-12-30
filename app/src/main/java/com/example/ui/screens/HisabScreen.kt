@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.WorkEntryEntity
 import com.example.data.WorkRates
+import com.example.data.isCountedTrolley
+import com.example.data.quantityLabel
+import com.example.data.rateUnit
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import com.example.ui.theme.ForestGreen
@@ -235,8 +238,8 @@ fun WorkEntryCard(
                     Text(entry.workType, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Column {
-                    Text("Time Chala", fontSize = 11.sp, color = Color.Gray)
-                    Text("${hours}h ${mins}m", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if(entry.isCountedTrolley) "Count" else "Time Chala", fontSize = 11.sp, color = Color.Gray)
+                    Text(entry.quantityLabel(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Column {
                     Text("Total Bill", fontSize = 11.sp, color = Color.Gray)
@@ -295,6 +298,8 @@ fun AddEditWorkDialog(
     var village by remember { mutableStateOf(existingEntry?.village ?: "") }
     var mobile by remember { mutableStateOf(existingEntry?.mobileNumber ?: "") }
     var workType by remember { mutableStateOf(existingEntry?.workType ?: "Rotavator") }
+    var countBilling by remember { mutableStateOf(existingEntry?.isCountedTrolley == true) }
+    var countStr by remember { mutableStateOf((existingEntry?.trolleyCount?.takeIf { it > 0 } ?: 1).toString()) }
 
     var workDate by remember { mutableStateOf(existingEntry?.date ?: System.currentTimeMillis()) }
     var paymentDate by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -312,6 +317,13 @@ fun AddEditWorkDialog(
 
     val workTypes = WorkRates.types
     val rateValid = rateStr.toDoubleOrNull()?.let(WorkRates::isValid) == true
+    val countValid = countStr.toIntOrNull()?.let(WorkRates::validCount) == true
+    val hoursValue = hoursStr.toIntOrNull()
+    val minutesValue = minsStr.toIntOrNull()
+    val quantityValid = if (countBilling) countValid else hoursValue != null && hoursValue in 0..100000 && minutesValue != null && minutesValue in 0..59
+    val selectedMinutes = if (countBilling) 0 else (hoursValue ?: 0)*60+(minutesValue ?: 0)
+    val selectedCount = if (countBilling) countStr.toIntOrNull() ?: 0 else 0
+    val previewBill = if (quantityValid && rateValid) WorkRates.bill(selectedMinutes,rateStr.toDouble(),selectedCount) else Double.NaN
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -337,10 +349,12 @@ fun AddEditWorkDialog(
                     DropdownMenu(expanded = expandedWork, onDismissRequest = { expandedWork = false }) {
                         workTypes.forEach { wt ->
                             DropdownMenuItem(
-                                text = { Text("$wt · ₹${WorkRates.format(viewModel.rateForWorkType(wt))}/hr") },
+                                text = { Text("$wt · ₹${WorkRates.format(viewModel.rateForWorkType(wt))}/${WorkRates.unit(wt)}") },
                                 onClick = {
                                     if (workType != wt) {
                                         workType = wt
+                                        countBilling = WorkRates.isTrolley(wt)
+                                        if (!countBilling && existingEntry?.isCountedTrolley == true && hoursStr == "0" && minsStr == "0") hoursStr = "1"
                                         rateStr = WorkRates.format(viewModel.rateForWorkType(wt))
                                     }
                                     expandedWork = false
@@ -350,10 +364,20 @@ fun AddEditWorkDialog(
                     }
                 }
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = hoursStr, onValueChange = { hoursStr = it }, label = { Text("Hours") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = minsStr, onValueChange = { minsStr = it }, label = { Text("Mins") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text("Rate (₹/hr)") }, singleLine = true, isError = !rateValid, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                if (countBilling) {
+                    TrolleyCountField(countStr,{countStr=it},Modifier.fillMaxWidth())
+                    OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text("Rate (₹/trolley)") }, singleLine = true, isError = !rateValid, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                    if (previewBill.isFinite()) Text("${countStr} × ₹${WorkRates.format(rateStr.toDouble())} = ₹${WorkRates.format(previewBill)}",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,color=ForestGreen)
+                } else {
+                    if (WorkRates.isTrolley(workType)) {
+                        Text("पुराना hourly trolley record",style=MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick={countBilling=true;rateStr=WorkRates.format(viewModel.rateForWorkType("Trolley"))}) { Text("Use trolley count instead") }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = hoursStr, onValueChange = { hoursStr = it }, label = { Text("Hours") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = minsStr, onValueChange = { minsStr = it }, label = { Text("Mins") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = rateStr, onValueChange = { rateStr = it }, label = { Text("Rate (₹/hr)") }, singleLine = true, isError = !rateValid, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                    }
                 }
 
                 if (existingEntry == null) {
@@ -373,9 +397,8 @@ fun AddEditWorkDialog(
             Button(
                 onClick = {
                     if (farmerName.isNotBlank()) {
-                        val h = hoursStr.toIntOrNull() ?: 0
-                        val m = minsStr.toIntOrNull() ?: 0
-                        val totalMins = (h * 60) + m
+                        val totalMins = selectedMinutes
+                        val totalTrolleys = selectedCount
                         val rate = rateStr.toDoubleOrNull() ?: return@Button
                         val paid = paidStr.toDoubleOrNull() ?: 0.0
 
@@ -391,11 +414,11 @@ fun AddEditWorkDialog(
                                 paidAmount = paid,
                                 paymentMode = paymentMode,
                                 notes = notes,
-                                paymentDate = paymentDate
+                                paymentDate = paymentDate,
+                                trolleyCount = totalTrolleys
                             )
                         } else {
-                            val totalBill = (totalMins / 60.0) * rate
-                            val roundedBill = kotlin.math.round(totalBill * 100.0) / 100.0
+                            val roundedBill = WorkRates.bill(totalMins,rate,totalTrolleys)
                             val updated = existingEntry.copy(
                                 farmerName = farmerName.trim(),
                                 village = village.trim(),
@@ -405,6 +428,7 @@ fun AddEditWorkDialog(
                                 durationMinutes = totalMins,
                                 ratePerHour = rate,
                                 totalBill = roundedBill,
+                                trolleyCount = totalTrolleys,
                                 paidAmount = paid,
                                 paymentMode = paymentMode,
                                 notes = notes
@@ -414,7 +438,7 @@ fun AddEditWorkDialog(
                         onDismiss()
                     }
                 },
-                enabled = farmerName.isNotBlank() && rateValid && (existingEntry != null || paidStr.toDoubleOrNull()?.let { it.isFinite() && it>=0 } == true) && hoursStr.toIntOrNull()?.let { it in 0..100000 } == true && minsStr.toIntOrNull()?.let { it in 0..59 } == true,
+                enabled = farmerName.isNotBlank() && rateValid && (existingEntry != null || paidStr.toDoubleOrNull()?.let { it.isFinite() && it>=0 } == true) && quantityValid && previewBill.isFinite(),
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
             ) {
                 Text(if (existingEntry == null) "Save Entry" else "Update Entry")
@@ -434,7 +458,7 @@ fun WhatsappShareDialog(entry: WorkEntryEntity, onDismiss: () -> Unit) {
     val hours = entry.durationMinutes / 60
     val mins = entry.durationMinutes % 60
     val bakaya = entry.totalBill - entry.paidAmount
-    val msg = "Tractor Book Bill:\nKisan: ${entry.farmerName} (${entry.village})\nWork: ${entry.workType}\nTime: ${hours}h ${mins}m\nTotal Bill: ₹${entry.totalBill}\nPaid: ₹${entry.paidAmount}\nBakaya: ₹$bakaya\nLast payment mode: ${entry.paymentMode}\nThank you!"
+    val msg = "Tractor Book Bill:\nKisan: ${entry.farmerName} (${entry.village})\nWork: ${entry.workType}\n${if(entry.isCountedTrolley) "Trolley count" else "Time"}: ${entry.quantityLabel()} @ ₹${entry.ratePerHour}/${entry.rateUnit()}\nTotal Bill: ₹${entry.totalBill}\nPaid: ₹${entry.paidAmount}\nBakaya: ₹$bakaya\nLast payment mode: ${entry.paymentMode}\nThank you!"
 
     AlertDialog(
         onDismissRequest = onDismiss,

@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import android.util.AtomicFile
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import org.json.JSONObject
@@ -34,14 +35,32 @@ object CloudConfig {
     fun read(context: Context): Config? {
         val raw = if (configFile(context).exists()) configFile(context).readText()
                   else runCatching { context.assets.open("google-services.json").bufferedReader().use { it.readText() } }.getOrNull()
-        return raw?.let { parse(context, it) }
+        return raw?.let {
+            val parsed=parse(context,it)
+            // Preserve the client config from the bundled APK before installing
+            // subsequent update-channel APKs that may not bundle it.
+            if(!configFile(context).exists()) runCatching { persist(context,it) }
+            parsed
+        }
     }
+    private fun persist(context: Context, raw: String) {
+        val file=AtomicFile(configFile(context))
+        val output=file.startWrite()
+        try {
+            output.write(raw.toByteArray(Charsets.UTF_8))
+            file.finishWrite(output)
+        } catch(e:Exception) { file.failWrite(output); throw e }
+    }
+    fun prepareForUpdate(context: Context): Boolean = runCatching {
+        val config=read(context)
+        config==null || configFile(context).exists()
+    }.getOrDefault(false)
     fun import(context: Context, raw: String): Config {
         require(raw.length <= 200_000) { "Invalid configuration size." }
         val config = parse(context, raw)
         val old = read(context)
         require(old == null || old.options.projectId == config.options.projectId) { "Changing project could hide existing records. Back up first." }
-        configFile(context).writeText(raw)
+        persist(context,raw)
         return config
     }
     fun initialize(context: Context, config: Config) {

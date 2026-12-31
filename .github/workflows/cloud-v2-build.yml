@@ -1,13 +1,18 @@
-name: Tractor Book Cloud v2 test APK
+name: Tractor Book Cloud build and update release
 on:
   push:
     branches: [cloud-v2-build]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: tractor-book-official-build
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -17,12 +22,57 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
-      - name: Restore existing debug signing for update
+      - name: Restore existing Android update signing
         run: base64 -d debug.keystore.base64 > debug.keystore
-      - name: Test payment and work-rate logic, then build debug APK
-        run: gradle :app:assembleDebug :app:testDebugUnitTest --tests com.example.data.FarmerPaymentsTest --tests com.example.data.WorkRatesCustomTest --tests com.example.data.BighaBillingTest --tests com.example.data.PaymentCorrectionsTest --tests com.example.data.LedgerReportsTest --no-daemon --stacktrace
+      - name: Prepare optional Firebase client configuration
+        env:
+          FIREBASE_CLIENT_CONFIG: ${{ secrets.TRACTOR_FIREBASE_CLIENT_CONFIG_JSON }}
+        run: |
+          python3 - <<'PY'
+          import json,os,pathlib
+          value=os.environ.get("FIREBASE_CLIENT_CONFIG","")
+          if not value:
+              print("No repository client-config secret. Existing configured app installs retain config on the device.")
+          else:
+              cfg=json.loads(value)
+              assert cfg["project_info"]["project_id"]=="tractor-book-7b1bd"
+              assert any(c["client_info"]["android_client_info"]["package_name"]=="com.example" for c in cfg["client"])
+              out=pathlib.Path("app/src/main/assets/google-services.json")
+              out.parent.mkdir(parents=True,exist_ok=True)
+              out.write_text(value)
+              print("Client config prepared.")
+          PY
+      - name: Test reports, billing, payment and updater logic, then build APK
+        run: gradle :app:assembleDebug :app:testDebugUnitTest --tests com.example.data.FarmerPaymentsTest --tests com.example.data.WorkRatesCustomTest --tests com.example.data.BighaBillingTest --tests com.example.data.PaymentCorrectionsTest --tests com.example.data.LedgerReportsTest --tests com.example.data.AppUpdateInfoTest --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: TractorBook-Cloud-v2
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Prepare verified update manifest
+        id: update
+        run: python3 .github/scripts/publish-update.py
+      - name: Publish official update after successful build and tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.update.outputs.tag }}
+          VERSION: ${{ steps.update.outputs.version }}
+          CODE: ${{ steps.update.outputs.code }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name' 2>/dev/null || true)
+          if [[ "$latest" =~ ^tractorbook-v([0-9]+)$ ]] && (( ${BASH_REMATCH[1]} > CODE )); then
+            echo "A newer update is already published; skipping."
+            exit 0
+          fi
+          if gh release view "$TAG" --json isDraft --jq '.isDraft' > existing.txt 2>/dev/null; then
+            if grep -qx false existing.txt; then
+              echo "This version is already published; not replacing it."
+              exit 0
+            fi
+            gh release upload "$TAG" release-update/TractorBook.apk release-update/update.json --clobber
+          else
+            gh release create "$TAG" release-update/TractorBook.apk release-update/update.json --draft --target "$GITHUB_SHA" --title "Tractor Book $VERSION" --notes "Official Android update. Existing users: update over your installed app; do not uninstall."
+          fi
+          gh release edit "$TAG" --draft=false --latest
+          gh release view "$TAG" --json tagName,url,assets,isDraft

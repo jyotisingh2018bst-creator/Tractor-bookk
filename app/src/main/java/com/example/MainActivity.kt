@@ -27,12 +27,21 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.MainScreen
 import com.example.ui.LocalAppLanguage
 import com.example.ui.screens.AppLanguageSelector
+import com.example.ui.screens.AppUpdateDialog
+import com.example.ui.screens.LocalAppUpdates
+import com.example.viewmodel.AppUpdateViewModel
 import com.example.ui.theme.TractorBookTheme
 import com.example.viewmodel.TractorViewModel
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
     private val viewModel: TractorViewModel by viewModels()
+    private val updater: AppUpdateViewModel by viewModels()
+
+    override fun onStart() {
+        super.onStart()
+        updater.check()
+    }
 
     override fun onStop() {
         super.onStop()
@@ -45,7 +54,7 @@ class MainActivity : FragmentActivity() {
         setContent {
             TractorBookTheme {
                 val language by viewModel.appLanguage.collectAsState()
-                CompositionLocalProvider(LocalAppLanguage provides language) {
+                CompositionLocalProvider(LocalAppLanguage provides language, LocalAppUpdates provides updater) {
                 val configured by viewModel.configured.collectAsState()
                 val user by viewModel.user.collectAsState()
                 val ready by viewModel.dataReady.collectAsState()
@@ -131,6 +140,7 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 }
+                AppUpdateDialog(updater)
                 }
             }
         }

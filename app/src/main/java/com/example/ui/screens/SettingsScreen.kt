@@ -32,6 +32,7 @@ private fun Context.activity(): Activity? = when(this) { is Activity -> this; is
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(viewModel: TractorViewModel) {
+    val updates=LocalAppUpdates.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val user by viewModel.user.collectAsState()
@@ -92,6 +93,17 @@ fun SettingsScreen(viewModel: TractorViewModel) {
     Scaffold(topBar = { TopAppBar(title = { Text(L("Settings"), fontWeight = FontWeight.Bold) }) }, snackbarHost = { SnackbarHost(snackbar) }) { p ->
         LazyColumn(Modifier.fillMaxSize().padding(p), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item { AppLanguageSelector(viewModel) }
+            if(updates!=null) item {
+                Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text(L("App updates"),fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
+                        Text("${L("Installed version")}: ${updates.installedName}",style=MaterialTheme.typography.bodyMedium)
+                        OutlinedButton(onClick={updates.check(true)},modifier=Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.SystemUpdate,null); Spacer(Modifier.width(8.dp)); Text(L("Check for updates"))
+                        }
+                    }
+                }
+            }
             item {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

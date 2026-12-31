@@ -360,6 +360,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
                 }
             }
         }
+        item { HomeReports(entries,histories,diesel) }
     }
 
     if (showSaveDialog) {

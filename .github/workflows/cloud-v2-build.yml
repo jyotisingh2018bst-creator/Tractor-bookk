@@ -20,7 +20,7 @@ jobs:
       - name: Restore existing debug signing for update
         run: base64 -d debug.keystore.base64 > debug.keystore
       - name: Test payment and work-rate logic, then build debug APK
-        run: gradle :app:assembleDebug :app:testDebugUnitTest --tests com.example.data.FarmerPaymentsTest --tests com.example.data.WorkRatesCustomTest --tests com.example.data.BighaBillingTest --tests com.example.data.PaymentCorrectionsTest --no-daemon --stacktrace
+        run: gradle :app:assembleDebug :app:testDebugUnitTest --tests com.example.data.FarmerPaymentsTest --tests com.example.data.WorkRatesCustomTest --tests com.example.data.BighaBillingTest --tests com.example.data.PaymentCorrectionsTest --tests com.example.data.LedgerReportsTest --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: TractorBook-Cloud-v2

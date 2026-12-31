@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.FarmerDirectory
 import com.example.data.FarmerPayments
 import com.example.data.WorkEntryEntity
+import com.example.data.isOldDue
+import com.example.data.DailyLedger
 import com.example.data.quantityLabel
 import com.example.data.rateUnit
 import com.example.data.isCountedTrolley
@@ -230,7 +232,8 @@ fun FarmerSummaryCard(
                                 entries = summary.entries,
                                 ownerName = viewModel.ownerName,
                                 ownerPhone = viewModel.ownerPhone,
-                                tractorNumber = viewModel.tractorNumber
+                                tractorNumber = viewModel.tractorNumber,
+                                upiId = viewModel.upiId
                             )
                             if (pdfFile != null && pdfFile.exists()) {
                                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
@@ -257,7 +260,8 @@ fun FarmerSummaryCard(
                                 entries = summary.entries,
                                 ownerName = viewModel.ownerName,
                                 ownerPhone = viewModel.ownerPhone,
-                                tractorNumber = viewModel.tractorNumber
+                                tractorNumber = viewModel.tractorNumber,
+                                upiId = viewModel.upiId
                             )
                             if (pdfFile != null && pdfFile.exists()) {
                                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
@@ -328,7 +332,8 @@ fun FarmerKhataDetailScreen(
                                 entries = summary.entries,
                                 ownerName = viewModel.ownerName,
                                 ownerPhone = viewModel.ownerPhone,
-                                tractorNumber = viewModel.tractorNumber
+                                tractorNumber = viewModel.tractorNumber,
+                                upiId = viewModel.upiId
                             )
                             if (pdfFile != null && pdfFile.exists()) {
                                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
@@ -355,7 +360,8 @@ fun FarmerKhataDetailScreen(
                                 entries = summary.entries,
                                 ownerName = viewModel.ownerName,
                                 ownerPhone = viewModel.ownerPhone,
-                                tractorNumber = viewModel.tractorNumber
+                                tractorNumber = viewModel.tractorNumber,
+                                upiId = viewModel.upiId
                             )
                             if (pdfFile != null && pdfFile.exists()) {
                                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
@@ -479,8 +485,8 @@ fun FarmerKhataDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text(if(workType in WorkRates.types) L(workType) else workType, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text(listOfNotNull(if(wCount>0) "$wCount trolley" else null,if(wBigha>0) "${WorkRates.format(wBigha)} bigha" else null,if(wMins>0 || wCount==0L && wBigha==0.0) "${wMins/60}h ${wMins%60}m" else null).joinToString(" • "), fontSize = 12.sp, color = Color.Gray)
+                            Text(if(workType in WorkRates.entryTypes) L(workType) else workType, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            if(!WorkRates.isOldDue(workType)) Text(listOfNotNull(if(wCount>0) "$wCount trolley" else null,if(wBigha>0) "${WorkRates.format(wBigha)} bigha" else null,if(wMins>0 || wCount==0L && wBigha==0.0) "${wMins/60}h ${wMins%60}m" else null).joinToString(" • "), fontSize = 12.sp, color = Color.Gray)
                         }
                         Text("₹$wBill", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ForestGreen)
                     }
@@ -491,7 +497,9 @@ fun FarmerKhataDetailScreen(
                 Text(L("Chronological History"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
 
-            items(summary.entries.sortedByDescending { it.date }) { entry ->
+            DailyLedger.group(summary.entries).forEach { day ->
+                item(key="day:${day.date}") { DailyHisabHeader(day) }
+                items(day.entries,key={ "work:${it.id}" }) { entry ->
                 val dateStr = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(entry.date))
                 val eHours = entry.durationMinutes / 60
                 val eMins = entry.durationMinutes % 60
@@ -504,11 +512,11 @@ fun FarmerKhataDetailScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(if(entry.workType in WorkRates.types) L(entry.workType) else entry.workType, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(if(entry.workType in WorkRates.entryTypes) L(entry.workType) else entry.workType, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             Text(dateStr, fontSize = 12.sp, color = Color.Gray)
                         }
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text("${if(entry.isCountedTrolley) "Count" else if(entry.isBigha) "Bigha" else "Time"}: ${entry.quantityLabel()} @ ₹${entry.ratePerHour}/${entry.rateUnit()}", fontSize = 12.sp)
+                        if(!entry.isOldDue) Text("${if(entry.isCountedTrolley) "Count" else if(entry.isBigha) "Bigha" else "Time"}: ${entry.quantityLabel()} @ ₹${entry.ratePerHour}/${entry.rateUnit()}", fontSize = 12.sp)
                         FieldEvidenceSummary(entry.fieldPhoto,entry.fieldLocation)
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -527,6 +535,7 @@ fun FarmerKhataDetailScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

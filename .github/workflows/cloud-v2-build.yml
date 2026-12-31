@@ -43,7 +43,7 @@ jobs:
               print("Client config prepared.")
           PY
       - name: Test reports, billing, payment and updater logic, then build APK
-        run: gradle :app:assembleDebug :app:testDebugUnitTest --tests com.example.data.FarmerPaymentsTest --tests com.example.data.WorkRatesCustomTest --tests com.example.data.BighaBillingTest --tests com.example.data.PaymentCorrectionsTest --tests com.example.data.LedgerReportsTest --tests com.example.data.AppUpdateInfoTest --no-daemon --stacktrace
+        run: gradle :app:assembleDebug :app:testDebugUnitTest --tests com.example.data.FarmerPaymentsTest --tests com.example.data.WorkRatesCustomTest --tests com.example.data.BighaBillingTest --tests com.example.data.PaymentCorrectionsTest --tests com.example.data.LedgerReportsTest --tests com.example.data.AppUpdateInfoTest --tests com.example.data.OldDueAndUpiTest --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: TractorBook-Cloud-v2

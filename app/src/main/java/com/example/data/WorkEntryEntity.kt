@@ -29,11 +29,13 @@ data class WorkEntryEntity(
 
 
 // Keep presentation consistent without adding extra Room fields.
+val WorkEntryEntity.isOldDue: Boolean get() = WorkRates.isOldDue(workType)
 val WorkEntryEntity.isCountedTrolley: Boolean get() = workType == "Trolley" && trolleyCount > 0
 val WorkEntryEntity.isBigha: Boolean get() = areaBigha > 0.0
 fun WorkEntryEntity.quantityLabel(): String = when {
+    isOldDue -> "—"
     isCountedTrolley -> "$trolleyCount trolley"
     isBigha -> "${WorkRates.format(areaBigha)} bigha"
     else -> "${durationMinutes / 60}h ${durationMinutes % 60}m"
 }
-fun WorkEntryEntity.rateUnit(): String = when { isCountedTrolley -> "trolley"; isBigha -> "bigha"; else -> "hr" }
+fun WorkEntryEntity.rateUnit(): String = when { isOldDue -> ""; isCountedTrolley -> "trolley"; isBigha -> "bigha"; else -> "hr" }

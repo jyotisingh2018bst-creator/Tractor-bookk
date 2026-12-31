@@ -30,6 +30,8 @@ fun MainScreen(viewModel: TractorViewModel) {
     val isUnlocked by viewModel.isUnlocked.collectAsState()
 
     val unlockedState = rememberSaveableStateHolder()
+    val photoPicker=rememberFieldPhotoPicker()
+    CompositionLocalProvider(LocalFieldPhotoPicker provides photoPicker) {
     if (isAppLockEnabled && !isUnlocked) {
         AppLockScreen(viewModel = viewModel, onUnlocked = {})
     } else unlockedState.SaveableStateProvider("unlocked") {
@@ -102,4 +104,5 @@ fun MainScreen(viewModel: TractorViewModel) {
             }
         }
     }
+}
 }

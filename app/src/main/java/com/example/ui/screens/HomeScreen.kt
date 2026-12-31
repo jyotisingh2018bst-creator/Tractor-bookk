@@ -137,7 +137,7 @@ fun HomeScreen(viewModel: TractorViewModel) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SummaryCard(
-                        title = "Kul Kamai",
+                        title = "Total Bill",
                         value = "₹${totalKamai}",
                         subtitle = "Total Earning",
                         icon = Icons.Default.TrendingUp,
@@ -431,6 +431,7 @@ fun SaveTimerDialog(
     var workDate by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
     var paymentDate by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
 
+    val photoToken=rememberSaveable { java.util.UUID.randomUUID().toString() }
     var fieldPhoto by rememberSaveable { mutableStateOf("") }
     var fieldLocation by rememberSaveable { mutableStateOf("") }
     var evidenceBusy by remember { mutableStateOf(false) }
@@ -466,7 +467,7 @@ fun SaveTimerDialog(
                     RadioButton(selected = paymentMode == "UPI", onClick = { paymentMode = "UPI" })
                     Text(L("Online"))
                 }
-                FieldEvidenceEditor(fieldPhoto, fieldLocation,{ fieldPhoto=it },{ fieldLocation=it },{ evidenceBusy=it })
+                FieldEvidenceEditor(fieldPhoto, fieldLocation,{ fieldPhoto=it },{ fieldLocation=it },{ evidenceBusy=it }, photoToken)
             }
         },
         confirmButton = {

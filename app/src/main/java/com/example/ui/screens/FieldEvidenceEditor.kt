@@ -26,6 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -144,37 +147,104 @@ private fun EvidencePhoto(photo: String, modifier: Modifier = Modifier) {
 private fun positionLabel(position: FieldEvidence.Position): String =
     String.format(Locale.US,"%.5f, %.5f • ±%.0f m",position.lat,position.lng,position.accuracy)
 
+// The launchers and their results stay alive above the PIN/fingerprint screen.
+// Returning from the external camera/gallery must not discard the draft or bypass the lock.
+class FieldPhotoPicker {
+    var target by mutableStateOf<String?>(null)
+    var result by mutableStateOf<PhotoResult?>(null)
+    lateinit var openGallery: (String)->Unit
+    lateinit var openCamera: (String)->Unit
+    data class PhotoResult(val target: String, val photo: String?, val message: String)
+}
+val LocalFieldPhotoPicker = staticCompositionLocalOf<FieldPhotoPicker> { error("Photo picker unavailable") }
+
 @Composable
-fun FieldEvidenceEditor(photo: String, location: String, onPhoto: (String)->Unit, onLocation: (String)->Unit, onBusy: (Boolean)->Unit) {
+fun rememberFieldPhotoPicker(): FieldPhotoPicker {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
-    fun processPhoto(read: ()->String) {
-        if(busy) return
-        busy=true; onBusy(true); message=""
+    val picker=remember { FieldPhotoPicker() }
+    var requested by rememberSaveable { mutableStateOf<String?>(null) }
+    var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+    fun finish(uri: Uri?, file: File? = null) {
+        val token=requested
+        if(token==null) { file?.delete(); return }
+        if(uri==null) {
+            file?.delete()
+            picker.result=FieldPhotoPicker.PhotoResult(token,null,"")
+            requested=null; picker.target=null; cameraPath=null
+            return
+        }
         scope.launch {
-            try { onPhoto(withContext(Dispatchers.IO) { read() }) }
-            catch(e: CancellationException) { throw e }
-            catch(e: Exception) { message="फोटो नहीं जुड़ी। दूसरी फोटो चुनें।" }
-            finally { busy=false; onBusy(false) }
+            try {
+                val photo=withContext(Dispatchers.IO) { readFieldPhoto(context,uri) }
+                check(FieldEvidence.valid(photo,"") && photo.isNotEmpty())
+                picker.result=FieldPhotoPicker.PhotoResult(token,photo,"फोटो जुड़ गई। हिसाब Save करें।")
+            } catch(e: CancellationException) { throw e }
+            catch(e: Exception) {
+                picker.result=FieldPhotoPicker.PhotoResult(token,null,"फोटो नहीं जुड़ी। दूसरी फोटो चुनें।")
+            } finally {
+                file?.delete(); requested=null; picker.target=null; cameraPath=null
+            }
+        }
+    }
+    val gallery=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> finish(uri) }
+    val camera=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val file=cameraPath?.let { File(it) }
+        val uri=if(success && file!=null && file.exists()) Uri.fromFile(file) else null
+        finish(uri,file)
+    }
+    SideEffect {
+        picker.target=requested
+        picker.openGallery={ token ->
+            if(requested==null) {
+                requested=token; picker.target=token; picker.result=null
+                try { gallery.launch("image/*") }
+                catch(e: Exception) { requested=null; picker.target=null; picker.result=FieldPhotoPicker.PhotoResult(token,null,"Gallery नहीं खुली।") }
+            }
+        }
+        picker.openCamera={ token ->
+            if(requested==null) {
+                requested=token; picker.target=token; picker.result=null
+                try {
+                    val file=File.createTempFile("field_",".jpg",context.cacheDir)
+                    cameraPath=file.absolutePath
+                    camera.launch(FileProvider.getUriForFile(context,"${context.packageName}.fileprovider",file))
+                } catch(e: Exception) {
+                    cameraPath?.let { File(it).delete() }; cameraPath=null; requested=null; picker.target=null
+                    picker.result=FieldPhotoPicker.PhotoResult(token,null,"Camera उपलब्ध नहीं है। Gallery से फोटो चुनें।")
+                }
+            }
+        }
+    }
+    return picker
+}
+
+@Composable
+fun FieldEvidenceEditor(photo: String, location: String, onPhoto: (String)->Unit, onLocation: (String)->Unit, onBusy: (Boolean)->Unit, token: String) {
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    val picker=LocalFieldPhotoPicker.current
+    var locating by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    val result=picker.result?.takeIf { it.target==token }
+    val busy=locating || picker.target==token || result!=null
+    LaunchedEffect(busy) { onBusy(busy) }
+    LaunchedEffect(result) {
+        if(result!=null) {
+            result.photo?.let(onPhoto)
+            message=result.message
+            picker.result=null
         }
     }
     fun findLocation() {
         if(busy) return
-        busy=true; onBusy(true); message="GPS लोकेशन खोज रहे हैं…"
+        locating=true; onBusy(true); message="GPS लोकेशन खोज रहे हैं…"
         scope.launch {
             try { onLocation(capturePosition(context).encode()); message="" }
             catch(e: CancellationException) { throw e }
             catch(e: Exception) { message=e.message ?: "लोकेशन नहीं मिली।" }
-            finally { busy=false; onBusy(false) }
+            finally { locating=false; onBusy(false) }
         }
-    }
-    val gallery=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if(uri!=null) processPhoto { readFieldPhoto(context,uri) }
-    }
-    val camera=rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        if(bitmap!=null) processPhoto { compressFieldPhoto(bitmap) }
     }
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if(context.hasLocationPermission()) findLocation() else message="लोकेशन permission नहीं मिली। बिना लोकेशन भी हिसाब save कर सकते हैं।"
@@ -188,12 +258,12 @@ fun FieldEvidenceEditor(photo: String, location: String, onPhoto: (String)->Unit
         TextButton(onClick={onPhoto("")},enabled=!busy) { Text(L("फोटो हटाएँ")) }
     }
     OutlinedButton(onClick={
-        try { camera.launch(null) } catch(e: Exception) { message="Camera उपलब्ध नहीं है। Gallery से फोटो चुनें।" }
+        onBusy(true); message=""; picker.openCamera(token)
     },modifier=Modifier.fillMaxWidth(),enabled=!busy) {
         Icon(Icons.Default.CameraAlt,null,Modifier.size(18.dp)); Spacer(Modifier.width(8.dp));Text(if(photo.isEmpty()) "कैमरे से फोटो लें" else "नई फोटो लें")
     }
     OutlinedButton(onClick={
-        try { gallery.launch("image/*") } catch(e:Exception) { message="Gallery नहीं खुली।" }
+        onBusy(true); message=""; picker.openGallery(token)
     },modifier=Modifier.fillMaxWidth(),enabled=!busy) {
         Icon(Icons.Default.Photo,null,Modifier.size(18.dp)); Spacer(Modifier.width(8.dp));Text(L("Gallery से चुनें"))
     }

@@ -72,7 +72,7 @@ fun HomeReports(entries: List<WorkEntryEntity>, histories: Map<Long,List<Payment
                     Icon(Icons.Default.Agriculture,null,tint=MaterialTheme.colorScheme.primary)
                     Text(L("Work report"),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                 }
-                Text(L("Total bill"),style=MaterialTheme.typography.labelLarge)
+                Text(L("Work bill"),style=MaterialTheme.typography.labelLarge)
                 Text(FarmerPayments.money(report.billed),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
                 HorizontalDivider()
                 ReportLine("Jobs recorded",report.jobs.toString())
@@ -81,8 +81,9 @@ fun HomeReports(entries: List<WorkEntryEntity>, histories: Map<Long,List<Payment
                 ReportLine("Total Bigha",WorkRates.format(report.bigha))
                 ReportLine("Total trolley",report.trolleys.toString())
                 HorizontalDivider()
-                ReportLine("Paid on these jobs",FarmerPayments.money(report.workPaid))
-                ReportLine("Pending on these jobs",FarmerPayments.money(report.workDue),emphasize=true)
+                if(report.oldDuesAdded>0) ReportLine("Old dues added",FarmerPayments.money(report.oldDuesAdded))
+                ReportLine("Paid on these records",FarmerPayments.money(report.workPaid))
+                ReportLine("Pending on these records",FarmerPayments.money(report.workDue),emphasize=true)
                 if(report.workAdvance>0) ReportLine("Advance",FarmerPayments.money(report.workAdvance))
                 Text(L("Job balances are current, not limited to payment dates."),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 if(report.workTypes.isNotEmpty()) {

@@ -33,7 +33,8 @@ object LedgerReports {
         val paymentCount: Int,
         val diesel: Double,
         val dieselLitres: Double,
-        val receivedMinusDiesel: Double
+        val receivedMinusDiesel: Double,
+        val oldDuesAdded: Double = 0.0
     )
 
     fun window(period: Period, offset: Int, now: Long = System.currentTimeMillis(),
@@ -80,14 +81,15 @@ object LedgerReports {
 
     fun calculate(window: Window, entries: List<WorkEntryEntity>, histories: Map<Long,List<PaymentEvent>>,
         expenses: List<DieselExpense>): Report {
-        val work = entries.filter { window.contains(it.date) }
-        val groups = work.groupBy { it.farmerName.trim() to it.village.trim() }
+        val records = entries.filter { window.contains(it.date) }
+        val work = records.filterNot { it.isOldDue }
+        val groups = records.groupBy { it.farmerName.trim() to it.village.trim() }
         val bills = sumMoney(work) { it.totalBill }
-        val paid = sumMoney(work) { it.paidAmount }
+        val paid = sumMoney(records) { it.paidAmount }
         val workBalances = groups.values.map { group -> sumMoney(group){it.totalBill}.subtract(sumMoney(group){it.paidAmount}) }
         val due = workBalances.fold(BigDecimal.ZERO) { acc,balance -> acc.add(balance.max(BigDecimal.ZERO)) }
         val advance = workBalances.fold(BigDecimal.ZERO) { acc,balance -> acc.add(balance.negate().max(BigDecimal.ZERO)) }
-        val undated = work.fold(BigDecimal.ZERO) { acc,e ->
+        val undated = records.fold(BigDecimal.ZERO) { acc,e ->
             acc.add(money(e.paidAmount).subtract(sumMoney(histories[e.id].orEmpty()){it.amount}).max(BigDecimal.ZERO))
         }
         val breakdown = work.groupBy { it.workType }.map { (type,list) ->
@@ -104,10 +106,10 @@ object LedgerReports {
         val paymentCount=payments.map { (id,p) -> p.receiptId?.let { "receipt:$it" } ?: "entry:$id:${p.id}" }.distinct().size
         val dieselEntries=expenses.filter { window.contains(it.date) }
         val diesel=sumMoney(dieselEntries){it.amount}
-        return Report(work.size,groups.size,work.sumOf { it.durationMinutes.toLong() },
+        return Report(work.size,work.map { it.farmerName.trim() to it.village.trim() }.distinct().size,work.sumOf { it.durationMinutes.toLong() },
             sumQuantity(work) { it.areaBigha },work.sumOf { it.trolleyCount.toLong() },
             bills.toDouble(),paid.toDouble(),due.toDouble(),advance.toDouble(),undated.toDouble(),breakdown,
             received.toDouble(),cash.toDouble(),online.toDouble(),paymentCount,diesel.toDouble(),
-            sumQuantity(dieselEntries) { it.liters },received.subtract(diesel).toDouble())
+            sumQuantity(dieselEntries) { it.liters },received.subtract(diesel).toDouble(),sumMoney(records.filter { it.isOldDue }) { it.totalBill }.toDouble())
     }
 }

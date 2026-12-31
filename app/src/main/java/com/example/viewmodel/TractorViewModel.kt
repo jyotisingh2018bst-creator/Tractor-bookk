@@ -431,8 +431,8 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         if (farmerName.isBlank() || durationMinutes < 0 || !ratePerHour.isFinite() || ratePerHour < 0 || !paidAmount.isFinite() || paidAmount < 0 || !WorkRates.validQuantity(workType,durationMinutes,trolleyCount,areaBigha)) { _message.value = "किसान का नाम, समय/ट्रॉली संख्या, रेट और भुगतान जांचें।"; return false }
         if (!WorkRates.validNewType(workType)) { _message.value = "Custom काम का सही नाम लिखें या सूची से Work Type चुनें।"; return false }
         if (!FieldEvidence.valid(fieldPhoto,fieldLocation)) { _message.value = "खेत की फोटो या लोकेशन सही नहीं है।"; return false }
-        val bill = WorkRates.bill(durationMinutes,ratePerHour,trolleyCount,areaBigha)
-        if (!bill.isFinite()) { _message.value = "Invalid bill amount."; return false }
+        val bill = WorkRates.entryBill(workType,durationMinutes,ratePerHour,trolleyCount,areaBigha)
+        if (!bill.isFinite() || (WorkRates.isOldDue(workType) && paidAmount != 0.0)) { _message.value = "Invalid bill amount."; return false }
         val e = WorkEntryEntity(newId(),farmerName.trim(),village.trim(),mobileNumber.trim(),workType,date,if(trolleyCount>0) 0 else durationMinutes,ratePerHour,bill,paidAmount,paymentMode,notes,trolleyCount=trolleyCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation,areaBigha=areaBigha)
         val draft = PendingHisabStore.Draft(e,if (paidAmount > 0) listOf(PaymentEvent.create(paidAmount,paymentMode,paymentDate)) else emptyList())
         try {
@@ -539,7 +539,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
     private fun legacyProfile() = mapOf("ownerName" to legacy.ownerName,"ownerPhone" to legacy.ownerPhone,"tractorNumber" to legacy.tractorNumber,"upiId" to legacy.upiId,"defaultRate" to legacy.defaultRate)
     suspend fun exportLegacyBackupJson(): String = exportList(legacy.allEntries.first(),legacyProfile(),1)
     private fun legacyId(e: WorkEntryEntity): Long = FirestoreSyncManager.deterministicId("legacy:${e.id}:${e.timestamp}:${e.date}:${e.farmerName}:${e.village}:${e.mobileNumber}:${e.workType}:${e.durationMinutes}:${e.ratePerHour}")
-    private fun valid(e: WorkEntryEntity) = FieldEvidence.valid(e.fieldPhoto,e.fieldLocation) && e.farmerName.isNotBlank() && e.durationMinutes >= 0 && e.ratePerHour.isFinite() && e.ratePerHour >= 0 && e.totalBill.isFinite() && e.totalBill >= 0 && e.paidAmount.isFinite() && e.paidAmount >= 0 && WorkRates.validQuantity(e.workType,e.durationMinutes,e.trolleyCount,e.areaBigha,allowLegacy=true)
+    private fun valid(e: WorkEntryEntity) = FieldEvidence.valid(e.fieldPhoto,e.fieldLocation) && e.farmerName.isNotBlank() && e.durationMinutes >= 0 && e.ratePerHour.isFinite() && e.ratePerHour >= 0 && e.totalBill.isFinite() && e.totalBill >= 0 && e.paidAmount.isFinite() && e.paidAmount >= 0 && WorkRates.validQuantity(e.workType,e.durationMinutes,e.trolleyCount,e.areaBigha,allowLegacy=true) && (!WorkRates.isOldDue(e.workType) || (e.totalBill>0 && WorkRates.entryBill(e.workType,0,e.ratePerHour)==e.totalBill))
     private fun importEntries(uid: String, list: List<WorkEntryEntity>, p: Map<String,Any>?, history: Map<Long,List<PaymentEvent>> = emptyMap(), expenses: List<DieselExpense> = emptyList()) {
         if (_busy.value) return
         require(list.all(::valid)) { "Backup has invalid records; nothing imported." }

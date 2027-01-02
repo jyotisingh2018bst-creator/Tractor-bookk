@@ -97,7 +97,7 @@ private fun Context.hasLocationPermission(): Boolean =
         ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
 
 @SuppressLint("MissingPermission")
-private suspend fun capturePosition(context: Context): FieldEvidence.Position = withContext(Dispatchers.Main) {
+internal suspend fun capturePosition(context: Context): FieldEvidence.Position = withContext(Dispatchers.Main) {
     check(context.hasLocationPermission()) { "लोकेशन permission दें।" }
     val manager=context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     val fine=ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED

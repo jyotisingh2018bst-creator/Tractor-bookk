@@ -57,7 +57,7 @@ class FirestoreSyncManager {
             null
         }.await()
     }
-    fun updateDetails(uid: String, e: WorkEntryEntity): Task<Void> { validUser(uid); return records(uid).document(e.id.toString()).update(e.toMap() - setOf("paidAmount","paymentMode")) }
+    fun updateDetails(uid: String, e: WorkEntryEntity): Task<Void> { validUser(uid); return records(uid).document(e.id.toString()).update(e.toMap() - setOf("paidAmount","paymentMode","deletedAt")) }
     fun observeDiesel(uid: String, accept: (List<DieselExpense>,Boolean,Boolean) -> Unit, error: (Exception) -> Unit): ListenerRegistration {
         validUser(uid)
         return diesel(uid).addSnapshotListener(MetadataChanges.INCLUDE) { value, failure ->
@@ -67,7 +67,7 @@ class FirestoreSyncManager {
     }
     fun saveDiesel(uid: String, e: DieselExpense): Task<Void> { validUser(uid); return diesel(uid).document(e.id.toString()).set(e.toMap()) }
     fun deleteDiesel(uid: String, id: Long): Task<Void> { validUser(uid); return diesel(uid).document(id.toString()).delete() }
-    fun delete(uid: String, id: Long): Task<Void> { validUser(uid); return records(uid).document(id.toString()).delete() }
+    fun setDeleted(uid: String, id: Long, deletedAt: Long): Task<Void> { validUser(uid); return records(uid).document(id.toString()).update("deletedAt",deletedAt) }
     fun addPayment(uid: String, id: Long, event: PaymentEvent): Task<Void> { validUser(uid); return records(uid).document(id.toString()).update(mapOf("paidAmount" to FieldValue.increment(event.amount), "paymentMode" to event.mode, "payments" to FieldValue.arrayUnion(event.toMap()))) }
     /** Atomically apply a single receipt to every affected work record. Firestore
      * queues an offline batch as one write; no half-saved payment is possible. */
@@ -95,7 +95,7 @@ class FirestoreSyncManager {
         db.runTransaction { tx ->
             val snapshots = ids.map { id -> id to tx.get(records(uid).document(id.toString())) }
                 .filter { it.second.exists() }
-            val entries = snapshots.map { (_,doc) -> doc.toEntry() }
+            val entries = snapshots.map { (_,doc) -> doc.toEntry() }.filter { it.deletedAt==0L }
             val originals = snapshots.associate { (id,doc) ->
                 val raw = doc.get("payments")
                 val maps = if (raw == null) emptyList() else (raw as? List<*>)?.map {
@@ -176,7 +176,9 @@ class FirestoreSyncManager {
         trolleyCount = (getLong("trolleyCount") ?: 0).toInt(),
         fieldPhoto = getString("fieldPhoto") ?: "",
         fieldLocation = getString("fieldLocation") ?: "",
-        areaBigha = getDouble("areaBigha") ?: 0.0
+        areaBigha = getDouble("areaBigha") ?: 0.0,
+        deletedAt = getLong("deletedAt") ?: 0L,
+        tractorId = getString("tractorId") ?: "", driverId = getString("driverId") ?: "", customerSignature = getString("customerSignature") ?: ""
     )
     companion object {
         fun WorkEntryEntity.toMap(): Map<String, Any> = mapOf(
@@ -184,7 +186,7 @@ class FirestoreSyncManager {
             "workType" to workType, "date" to date, "durationMinutes" to durationMinutes,
             "ratePerHour" to ratePerHour, "totalBill" to totalBill, "paidAmount" to paidAmount,
             "paymentMode" to paymentMode, "notes" to notes, "timestamp" to timestamp, "trolleyCount" to trolleyCount,
-            "fieldPhoto" to fieldPhoto, "fieldLocation" to fieldLocation, "areaBigha" to areaBigha
+            "fieldPhoto" to fieldPhoto, "fieldLocation" to fieldLocation, "areaBigha" to areaBigha, "deletedAt" to deletedAt, "tractorId" to tractorId, "driverId" to driverId, "customerSignature" to customerSignature
         )
         fun deterministicId(input: String): Long = (ByteBuffer.wrap(MessageDigest.getInstance("SHA-256").digest(input.toByteArray())).long and Long.MAX_VALUE).coerceAtLeast(1L)
     }

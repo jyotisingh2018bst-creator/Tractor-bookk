@@ -58,6 +58,10 @@ fun HisabScreen(viewModel: TractorViewModel) {
     var selectedFilter by remember { mutableStateOf("All") }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val measurement by viewModel.measuredBigha.collectAsState()
+    LaunchedEffect(measurement){if(measurement!=null){editingId=null;showAddDialog=true}}
+    var deletingId by rememberSaveable{mutableStateOf<Long?>(null)}
+    deletingId?.let{id->AlertDialog(onDismissRequest={deletingId=null},title={Text("हिसाब हटाएँ?")},text={Text("इसे Business Tools के हटाया गया हिसाब सेक्शन से वापस ला सकेंगे।")},confirmButton={TextButton(onClick={entries.firstOrNull{it.id==id}?.let(viewModel::deleteEntry);deletingId=null}){Text("हटाएँ")}},dismissButton={TextButton(onClick={deletingId=null}){Text("रद्द")}})}
     val editingEntry = entries.firstOrNull { it.id == editingId }
     var paymentEntryTarget by remember { mutableStateOf<WorkEntryEntity?>(null) }
     var whatsappShareTarget by remember { mutableStateOf<WorkEntryEntity?>(null) }
@@ -166,7 +170,7 @@ fun HisabScreen(viewModel: TractorViewModel) {
                         onHistory = { historyId=entry.id; ledgerPage="payment" },
                         onEdit = { editingId = entry.id; showAddDialog = true },
                         onShareWhatsApp = { whatsappShareTarget = entry },
-                        onDelete = { viewModel.deleteEntry(entry) }
+                        onDelete = { deletingId=entry.id }
                     )
                     }
                 }
@@ -179,7 +183,7 @@ fun HisabScreen(viewModel: TractorViewModel) {
             viewModel = viewModel,
             existingEntry = editingEntry,
             onSaved = { searchQuery=""; selectedFilter="All" },
-            onDismiss = { showAddDialog = false; editingId = null }
+            onDismiss = { viewModel.clearMeasurement(); showAddDialog = false; editingId = null }
         )
     }
 
@@ -291,6 +295,7 @@ fun WorkEntryCard(
             }
 
             FieldEvidenceSummary(entry.fieldPhoto, entry.fieldLocation)
+            SignatureSummary(entry)
             Spacer(modifier = Modifier.height(16.dp))
 
             Row(
@@ -335,19 +340,20 @@ fun AddEditWorkDialog(
     existingEntry: WorkEntryEntity?,
     initialFarmer: FarmerContact? = null,
     onSaved: () -> Unit = {},
+    booking: com.example.data.BusinessRecord?=null,
     onDismiss: () -> Unit
 ) {
     var farmerName by rememberSaveable { mutableStateOf(existingEntry?.farmerName ?: initialFarmer?.name.orEmpty()) }
     var village by rememberSaveable { mutableStateOf(existingEntry?.village ?: initialFarmer?.village.orEmpty()) }
     var mobile by rememberSaveable { mutableStateOf(existingEntry?.mobileNumber ?: initialFarmer?.mobile.orEmpty()) }
-    var workType by rememberSaveable { mutableStateOf(WorkRates.selectionFor(existingEntry?.workType ?: "Rotavator")) }
+    var workType by rememberSaveable { mutableStateOf(WorkRates.selectionFor(existingEntry?.workType ?: booking?.detail?.takeIf{it in WorkRates.entryTypes} ?: "Rotavator")) }
     var customWorkName by rememberSaveable { mutableStateOf(WorkRates.customNameFor(existingEntry?.workType.orEmpty())) }
-    var countBilling by rememberSaveable { mutableStateOf(existingEntry?.isCountedTrolley == true) }
-    var areaBilling by rememberSaveable { mutableStateOf(existingEntry?.isBigha ?: (viewModel.bighaMode && !WorkRates.isTrolley(workType))) }
-    var areaStr by rememberSaveable { mutableStateOf(existingEntry?.areaBigha?.takeIf { it>0 }?.let(WorkRates::format) ?: "") }
+    var countBilling by rememberSaveable { mutableStateOf(existingEntry?.isCountedTrolley ?: WorkRates.isTrolley(workType)) }
+    var areaBilling by rememberSaveable { mutableStateOf(existingEntry?.isBigha ?: ((viewModel.bighaMode || viewModel.measuredBigha.value!=null) && !WorkRates.isTrolley(workType))) }
+    var areaStr by rememberSaveable { mutableStateOf(existingEntry?.areaBigha?.takeIf { it>0 }?.let(WorkRates::format) ?: viewModel.measuredBigha.value?.let{String.format(java.util.Locale.US,"%.3f",it)} ?: "") }
     var countStr by rememberSaveable { mutableStateOf((existingEntry?.trolleyCount?.takeIf { it > 0 } ?: 1).toString()) }
 
-    var workDate by rememberSaveable { mutableStateOf(existingEntry?.date ?: System.currentTimeMillis()) }
+    var workDate by rememberSaveable { mutableStateOf(existingEntry?.date ?: booking?.date ?: System.currentTimeMillis()) }
     var paymentDate by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
     val initialMinutes = existingEntry?.durationMinutes ?: 60
     var hoursStr by rememberSaveable { mutableStateOf((initialMinutes / 60).toString()) }
@@ -362,6 +368,11 @@ fun AddEditWorkDialog(
     var expandedWork by rememberSaveable { mutableStateOf(false) }
 
     val photoToken=rememberSaveable { java.util.UUID.randomUUID().toString() }
+    val business by viewModel.business.collectAsState()
+    val measured by viewModel.measuredBigha.collectAsState()
+    var tractorId by rememberSaveable{mutableStateOf(existingEntry?.tractorId?:booking?.tractorId.orEmpty())}
+    var driverId by rememberSaveable{mutableStateOf(existingEntry?.driverId?:booking?.driverId.orEmpty())}
+    var signature by rememberSaveable{mutableStateOf(existingEntry?.customerSignature.orEmpty())}
     var fieldPhoto by rememberSaveable { mutableStateOf(existingEntry?.fieldPhoto ?: "") }
     var fieldLocation by rememberSaveable { mutableStateOf(existingEntry?.fieldLocation ?: "") }
     var evidenceBusy by remember { mutableStateOf(false) }
@@ -410,6 +421,17 @@ fun AddEditWorkDialog(
                     nameError = formError.isNotBlank() && farmerName.isBlank()
                 )
 
+                VoiceEntryField(photoToken,listOf(
+                    "किसान का नाम" to {v:String->if(initialFarmer==null)farmerName=v},
+                    "गांव" to {v:String->if(initialFarmer==null)village=v},
+                    "मोबाइल" to {v:String->if(initialFarmer==null)voiceNumber(v).takeIf{it.isNotEmpty()}?.let{mobile=it}},
+                    "घंटे" to {v:String->voiceNumber(v).takeIf{it.isNotEmpty()}?.let{hoursStr=it}},
+                    "मिनट" to {v:String->voiceNumber(v).takeIf{it.isNotEmpty()}?.let{minsStr=it}},
+                    "बीघा" to {v:String->voiceNumber(v).takeIf{it.isNotEmpty()}?.let{areaStr=it}},
+                    "ट्रॉली संख्या" to {v:String->voiceNumber(v).takeIf{it.isNotEmpty()}?.let{countStr=it}},
+                    "रेट / पुराना बकाया" to {v:String->voiceNumber(v).takeIf{it.isNotEmpty()}?.let{rateStr=it}},
+                    "प्राप्त भुगतान" to {v:String->voiceNumber(v).takeIf{it.isNotEmpty()}?.let{paidStr=it}},
+                    "नोट" to {v:String->notes=v}))
                 LedgerDateField("Work date",workDate){workDate=it}
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = { expandedWork = true }, modifier = Modifier.fillMaxWidth()) {
@@ -437,6 +459,13 @@ fun AddEditWorkDialog(
 
                 if (workType == WorkRates.CUSTOM) {
                     CustomWorkNameField(viewModel,customWorkName,{customWorkName=it},isError=formError.isNotBlank() && resolvedWorkType==null)
+                }
+                if(!oldDueMode) {
+                    AssignmentFields(business,tractorId,driverId,{tractorId=it},{driverId=it})
+                    if(!countBilling) {
+                        Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=areaBilling,onCheckedChange={areaBilling=it;rateStr=if(it)viewModel.bighaRate?.let(WorkRates::format).orEmpty() else WorkRates.format(viewModel.rateForWorkType(workType))});Spacer(Modifier.width(8.dp));Text("बीघा के अनुसार हिसाब")}
+                        if(areaBilling&&measured!=null)TextButton(onClick={areaStr=String.format(java.util.Locale.US,"%.3f",measured!!);viewModel.clearMeasurement()}){Text("GPS से मापा बीघा भरें")}
+                    }
                 }
                 if (oldDueMode) {
                     OutlinedTextField(value=rateStr,onValueChange={rateStr=it},label={Text(L("Old due amount (₹)"))},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),isError=formError.isNotBlank() && !rateValid,modifier=Modifier.fillMaxWidth())
@@ -472,6 +501,7 @@ fun AddEditWorkDialog(
                 } else if(existingEntry!=null) Text("Paid: ₹${existingEntry.paidAmount}. Use Paisa Jama to record a new payment.")
                 if(!oldDueMode) {
                 FieldEvidenceEditor(fieldPhoto, fieldLocation, { fieldPhoto=it }, { fieldLocation=it }, { evidenceBusy=it }, photoToken)
+                CustomerSignatureField(signature){signature=it}
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(L("Notes / Remarks")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             }
@@ -489,13 +519,14 @@ fun AddEditWorkDialog(
                         val saved = if(existingEntry == null) {
                             viewModel.addEntry(farmerName=farmerName,village=village,mobileNumber=mobile,
                                 workType=actualWorkType,date=workDate,durationMinutes=selectedMinutes,ratePerHour=rate,
-                                paidAmount=paid,paymentMode=paymentMode,notes=notes,paymentDate=paymentDate,trolleyCount=selectedCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation,areaBigha=selectedArea)
+                                paidAmount=paid,paymentMode=paymentMode,notes=notes,paymentDate=paymentDate,trolleyCount=selectedCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation,areaBigha=selectedArea,tractorId=tractorId,driverId=driverId,customerSignature=if(oldDueMode)"" else signature)
                         } else {
                             viewModel.updateEntry(existingEntry.copy(farmerName=farmerName.trim(),village=village.trim(),mobileNumber=mobile.trim(),
                                 workType=actualWorkType,date=workDate,durationMinutes=selectedMinutes,ratePerHour=rate,totalBill=previewBill,
-                                trolleyCount=selectedCount,notes=notes,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation,areaBigha=selectedArea))
+                                trolleyCount=selectedCount,notes=notes,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation,areaBigha=selectedArea,tractorId=tractorId,driverId=driverId,
+                                customerSignature=if(oldDueMode || (signature==existingEntry.customerSignature && (existingEntry.totalBill!=previewBill || existingEntry.workType!=actualWorkType || existingEntry.date!=workDate || existingEntry.farmerName!=farmerName.trim() || existingEntry.durationMinutes!=selectedMinutes || existingEntry.areaBigha!=selectedArea || existingEntry.trolleyCount!=selectedCount)))"" else signature))
                         }
-                        if(saved) { onSaved(); onDismiss() } else formError=viewModel.message.value.ifBlank { "हिसाब save नहीं हुआ। दोबारा कोशिश करें।" }
+                        if(saved) { viewModel.clearMeasurement(); onSaved(); onDismiss() } else formError=viewModel.message.value.ifBlank { "हिसाब save नहीं हुआ। दोबारा कोशिश करें।" }
                     },
                     enabled = !evidenceBusy,
                     colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)

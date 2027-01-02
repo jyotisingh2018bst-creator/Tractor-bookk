@@ -34,7 +34,7 @@ import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(viewModel: TractorViewModel) {
+fun HomeScreen(viewModel: TractorViewModel,onBusiness:()->Unit={}) {
     val entries by viewModel.entries.collectAsState()
     val profileVersion by viewModel.settingsVersion.collectAsState()
     val welcomeName = remember(profileVersion) { viewModel.ownerName }
@@ -92,6 +92,16 @@ fun HomeScreen(viewModel: TractorViewModel) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item {
+            Card(onClick=onBusiness,modifier=Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Icon(Icons.Default.Business,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(34.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)){Text("Business Tools • व्यवसाय",fontWeight=FontWeight.Bold,fontSize=17.sp);Text("बुकिंग, GPS, ट्रैक्टर, ड्राइवर, लाभ और रिपोर्ट",style=MaterialTheme.typography.bodySmall)}
+                    Icon(Icons.Default.ChevronRight,null)
+                }
+            }
+        }
         // Welcome Banner
         item {
             Card(
@@ -432,6 +442,10 @@ fun SaveTimerDialog(
     var paymentDate by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
 
     val photoToken=rememberSaveable { java.util.UUID.randomUUID().toString() }
+    val business by viewModel.business.collectAsState()
+    var tractorId by rememberSaveable{mutableStateOf("")}
+    var driverId by rememberSaveable{mutableStateOf("")}
+    var signature by rememberSaveable{mutableStateOf("")}
     var fieldPhoto by rememberSaveable { mutableStateOf("") }
     var fieldLocation by rememberSaveable { mutableStateOf("") }
     var evidenceBusy by remember { mutableStateOf(false) }
@@ -456,7 +470,9 @@ fun SaveTimerDialog(
                     onChange = { n, v, m -> farmerName=n; village=v; mobile=m },
                     nameError = formError.isNotBlank() && farmerName.isBlank()
                 )
+                VoiceEntryField(photoToken,listOf("किसान का नाम" to {v:String->farmerName=v},"गांव" to {v:String->village=v},"मोबाइल" to {v:String->voiceNumber(v).takeIf{it.isNotEmpty()}?.let{mobile=it}},"प्राप्त भुगतान" to {v:String->voiceNumber(v).takeIf{it.isNotEmpty()}?.let{paidAmount=it}}))
                 LedgerDateField("Work date",workDate){workDate=it}
+                AssignmentFields(business,tractorId,driverId,{tractorId=it},{driverId=it})
                 OutlinedTextField(value = paidAmount, onValueChange = { paidAmount = it }, label = { Text(L("Paid Amount (₹) · optional")) }, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal), isError=paidValue==null, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                 if ((paidValue ?: 0.0)>0) LedgerDateField("Payment date",paymentDate){paymentDate=it}
@@ -468,6 +484,7 @@ fun SaveTimerDialog(
                     Text(L("Online"))
                 }
                 FieldEvidenceEditor(fieldPhoto, fieldLocation,{ fieldPhoto=it },{ fieldLocation=it },{ evidenceBusy=it }, photoToken)
+                CustomerSignatureField(signature){signature=it}
             }
         },
         confirmButton = {
@@ -482,7 +499,7 @@ fun SaveTimerDialog(
                     if(viewModel.addEntry(farmerName=farmerName,village=village,mobileNumber=mobile,
                         workType=actualWorkType,date=workDate,durationMinutes=totalMinutes,ratePerHour=rate,
                         paidAmount=paid,paymentMode=paymentMode,notes=if(counted) "Saved from Trolley Count" else if(areaBigha>0) "Saved from Bigha billing" else "Saved from Live Timer",
-                        paymentDate=paymentDate,trolleyCount=trolleyCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation,areaBigha=areaBigha)) {
+                        paymentDate=paymentDate,trolleyCount=trolleyCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation,areaBigha=areaBigha,tractorId=tractorId,driverId=driverId,customerSignature=signature)) {
                         if(workType==WorkRates.CUSTOM) viewModel.setTimerCustomName(actualWorkType)
                         viewModel.resetTimer(); onSaved(); onDismiss()
                     } else formError=viewModel.message.value.ifBlank { "हिसाब save नहीं हुआ। दोबारा कोशिश करें।" }

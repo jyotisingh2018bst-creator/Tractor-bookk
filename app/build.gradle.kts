@@ -13,8 +13,8 @@ android {
     applicationId = "com.example"
     minSdk = 24
     targetSdk = 37
-    versionCode = 19
-    versionName = "3.4-cloud"
+    versionCode = 20
+    versionName = "3.5-cloud"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

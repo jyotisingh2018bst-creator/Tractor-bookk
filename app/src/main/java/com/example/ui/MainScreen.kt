@@ -31,7 +31,9 @@ fun MainScreen(viewModel: TractorViewModel) {
 
     val unlockedState = rememberSaveableStateHolder()
     val photoPicker=rememberFieldPhotoPicker()
-    CompositionLocalProvider(LocalFieldPhotoPicker provides photoPicker) {
+    val language by viewModel.appLanguage.collectAsState()
+    val voice=rememberVoiceEntry(language)
+    CompositionLocalProvider(LocalFieldPhotoPicker provides photoPicker,LocalVoiceEntry provides voice) {
     if (isAppLockEnabled && !isUnlocked) {
         AppLockScreen(viewModel = viewModel, onUnlocked = {})
     } else unlockedState.SaveableStateProvider("unlocked") {
@@ -77,7 +79,7 @@ fun MainScreen(viewModel: TractorViewModel) {
                         NavigationBarItem(
                             icon = { Icon(screen.icon, contentDescription = screen.title) },
                             label = { Text(L(screen.title)) },
-                            selected = currentRoute == screen.route,
+                            selected = currentRoute == screen.route || (currentRoute=="business" && screen==Screen.Home),
                             onClick = { currentRoute = screen.route },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -95,7 +97,8 @@ fun MainScreen(viewModel: TractorViewModel) {
                 color = MaterialTheme.colorScheme.background
             ) {
                 when (currentRoute) {
-                    Screen.Home.route -> HomeScreen(viewModel)
+                    Screen.Home.route -> HomeScreen(viewModel,onBusiness={currentRoute="business"})
+                    "business" -> BusinessScreen(viewModel,onBack={currentRoute="home"},onHisab={currentRoute="hisab"})
                     Screen.Hisab.route -> HisabScreen(viewModel)
                     Screen.Kisan.route -> KisanScreen(viewModel)
                     Screen.QrPay.route -> QrPayScreen(viewModel)

@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import com.example.ui.L
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -95,6 +97,7 @@ fun FarmerPaymentDialog(summary: FarmerSummary,viewModel: TractorViewModel,onDis
 
 @Composable
 fun FarmerReceiptCard(receipt: FarmerPayments.Receipt,showFarmer: Boolean = false,onEdit: (() -> Unit)? = null,editEnabled: Boolean = true) {
+    val context=LocalContext.current
     Card(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             Icon(if(receipt.mode=="UPI") Icons.Default.PhoneAndroid else Icons.Default.Payments,null,tint=MaterialTheme.colorScheme.primary)
@@ -105,6 +108,10 @@ fun FarmerReceiptCard(receipt: FarmerPayments.Receipt,showFarmer: Boolean = fals
             }
             Column(horizontalAlignment=Alignment.End) {
                 Text(FarmerPayments.money(receipt.amount),fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
+                TextButton(onClick={
+                    val message="TRACTOR BOOK • भुगतान रसीद\nकिसान: ${receipt.farmerName} (${receipt.village})\nदिनांक: ${ledgerDate(receipt.date)}\nकाम: ${receipt.workLabel}\nभुगतान: ${FarmerPayments.money(receipt.amount)}\nमाध्यम: ${receipt.mode}\nरसीद ID: ${receipt.key}\nयह ऐप में दर्ज भुगतान का विवरण है।"
+                    runCatching{ context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,message),"रसीद शेयर करें")) }
+                }){Text("रसीद शेयर")}
                 if(onEdit!=null) TextButton(onClick=onEdit,enabled=editEnabled) {
                     Icon(Icons.Default.Edit,null,Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))

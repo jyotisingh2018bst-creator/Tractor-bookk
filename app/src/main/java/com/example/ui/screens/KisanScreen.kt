@@ -518,6 +518,7 @@ fun FarmerKhataDetailScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         if(!entry.isOldDue) Text("${if(entry.isCountedTrolley) "Count" else if(entry.isBigha) "Bigha" else "Time"}: ${entry.quantityLabel()} @ ₹${entry.ratePerHour}/${entry.rateUnit()}", fontSize = 12.sp)
                         FieldEvidenceSummary(entry.fieldPhoto,entry.fieldLocation)
+                        SignatureSummary(entry)
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Bill: ₹${entry.totalBill} | Paid: ₹${entry.paidAmount}", fontSize = 12.sp, fontWeight = FontWeight.Medium)

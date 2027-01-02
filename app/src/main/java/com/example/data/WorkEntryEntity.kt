@@ -24,7 +24,11 @@ data class WorkEntryEntity(
     @ColumnInfo(defaultValue = "0") val trolleyCount: Int = 0,
     @ColumnInfo(defaultValue = "''") val fieldPhoto: String = "",
     @ColumnInfo(defaultValue = "''") val fieldLocation: String = "",
-    @ColumnInfo(defaultValue = "0.0") val areaBigha: Double = 0.0
+    @ColumnInfo(defaultValue = "0.0") val areaBigha: Double = 0.0,
+    @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0L,
+    @ColumnInfo(defaultValue = "''") val tractorId: String = "",
+    @ColumnInfo(defaultValue = "''") val driverId: String = "",
+    @ColumnInfo(defaultValue = "''") val customerSignature: String = ""
 )
 
 

@@ -542,7 +542,7 @@ fun AddEditWorkDialog(
 @Composable
 fun WhatsappShareDialog(entry: WorkEntryEntity, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var targetPhone by remember { mutableStateOf(entry.mobileNumber.ifEmpty { "91" }) }
+    var targetPhone by remember { mutableStateOf(entry.mobileNumber) }
 
     val hours = entry.durationMinutes / 60
     val mins = entry.durationMinutes % 60
@@ -556,20 +556,14 @@ fun WhatsappShareDialog(entry: WorkEntryEntity, onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Enter any WhatsApp mobile number to send this bill:")
-                OutlinedTextField(
-                    value = targetPhone,
-                    onValueChange = { targetPhone = it },
-                    label = { Text("Mobile Number (with country code)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                CountryPhoneField(targetPhone,{targetPhone=it},"Mobile Number (with country code)")
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     val intent = Intent(Intent.ACTION_VIEW).apply {
-                        data = Uri.parse("https://api.whatsapp.com/send?phone=$targetPhone&text=${Uri.encode(msg)}")
+                        data = Uri.parse("https://wa.me/${com.example.data.PhoneNumbers.whatsapp(targetPhone)}?text=${Uri.encode(msg)}")
                     }
                     try {
                         context.startActivity(intent)
@@ -582,6 +576,7 @@ fun WhatsappShareDialog(entry: WorkEntryEntity, onDismiss: () -> Unit) {
                     }
                     onDismiss()
                 },
+                enabled=com.example.data.PhoneNumbers.whatsapp(targetPhone)!=null,
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
             ) {
                 Text(L("Send on WhatsApp"))

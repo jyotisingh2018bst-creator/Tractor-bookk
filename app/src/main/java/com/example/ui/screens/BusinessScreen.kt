@@ -47,9 +47,7 @@ private val titles=mapOf("tractor" to "ट्रैक्टर प्रबं�
     "cost" to "खर्च / वेतन / एडवांस","reminder" to "भुगतान रिमाइंडर","report" to "लाभ व विस्तृत रिपोर्ट","gps" to "GPS खेत मापन","trash" to "हटाया गया हिसाब")
 private fun rupee(a:Double)=FarmerPayments.money(a)
 private fun shortDate(t:Long)=SimpleDateFormat("dd MMM yyyy • HH:mm",Locale.getDefault()).format(Date(t))
-private fun phoneDigits(raw:String):String? {
-    val d=raw.filter{it.isDigit()};return when{d.length==10->"91$d";d.length in 11..15->d;else->null}
-}
+private fun phoneDigits(raw:String):String? = PhoneNumbers.whatsapp(raw)
 
 @Composable
 fun BusinessScreen(viewModel:TractorViewModel,onBack:()->Unit,onHisab:()->Unit){
@@ -64,6 +62,16 @@ fun BusinessScreen(viewModel:TractorViewModel,onBack:()->Unit,onHisab:()->Unit){
     val live=records.filterNot{it.archived}
     val dueJobs=live.count{it.kind in setOf("booking","service","reminder")&&!it.closed&&it.date<=System.currentTimeMillis()}
     var page by rememberSaveable{mutableStateOf("")}
+    val reminderTarget by viewModel.reminderTarget.collectAsState()
+    var selectedReminder by rememberSaveable{mutableStateOf("")}
+    LaunchedEffect(reminderTarget,records){
+        val target=reminderTarget
+        if(target!=null){
+            val record=records.firstOrNull{it.id==target && !it.archived && !it.closed}
+            if(record!=null){page=record.kind;selectedReminder=record.id;viewModel.consumeReminder()}
+            else if(records.isNotEmpty()){page="reminder";viewModel.consumeReminder()}
+        }
+    }
     var editorKind by rememberSaveable{mutableStateOf("")}
     var editorId by rememberSaveable{mutableStateOf("")}
     var billingId by rememberSaveable{mutableStateOf("")}
@@ -71,6 +79,7 @@ fun BusinessScreen(viewModel:TractorViewModel,onBack:()->Unit,onHisab:()->Unit){
     var restoreId by rememberSaveable{mutableStateOf<Long?>(null)}
     var exportBusy by remember{mutableStateOf(false)}
     val notify=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
+        if(granted)BusinessReminders.rearm(context)
         viewModel.reportMessage(if(granted)"रिमाइंडर नोटिफिकेशन चालू हैं।" else "नोटिफिकेशन अनुमति नहीं मिली। रिमाइंडर ऐप में दिखेंगे।")
     }
     fun back(){if(page.isEmpty())onBack() else page=""}
@@ -86,7 +95,8 @@ fun BusinessScreen(viewModel:TractorViewModel,onBack:()->Unit,onHisab:()->Unit){
             "report"->BusinessReports(entries,histories,diesel,records)
             "trash"->LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
                 item{Text("V3.5 से हटाए गए हिसाब यहाँ मिलेंगे। बहाल करने पर भुगतान इतिहास भी वापस आएगा।")}
-                if(deleted.isEmpty())item{Text("कोई हटाया गया हिसाब नहीं।")}
+                if(deleted.isEmpty()&&records.none{it.archived})item{Text("कोई हटाया गया रिकॉर्ड नहीं।")}
+                items(records.filter{it.archived},key={"business:"+it.id}){r->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(14.dp)){Text(r.name+" • "+(titles[r.kind]?:r.kind),fontWeight=FontWeight.Bold);Button(onClick={viewModel.saveBusiness(r.copy(archived=false))}){Text("रिकॉर्ड वापस लाएँ")}}}}
                 items(deleted,key={it.id}){e->Card(Modifier.fillMaxWidth()){
                     Column(Modifier.padding(14.dp)){
                         Text(e.farmerName+" • "+e.village,fontWeight=FontWeight.Bold);Text("${ledgerDate(e.date)} • ${e.workType} • ${rupee(e.totalBill)}")
@@ -108,6 +118,14 @@ fun BusinessScreen(viewModel:TractorViewModel,onBack:()->Unit,onHisab:()->Unit){
                     }
                 }
                 item{Button(onClick={if(Build.VERSION.SDK_INT>=33)notify.launch(Manifest.permission.POST_NOTIFICATIONS) else viewModel.reportMessage("फोन की Settings में Tractor Book notifications चालू रखें।")},modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.Notifications,null);Spacer(Modifier.width(8.dp));Text("रिमाइंडर नोटिफिकेशन चालू करें")}}
+                item{
+                    OutlinedButton(onClick={
+                        if(Build.VERSION.SDK_INT>=31 && !BusinessReminders.exactAllowed(context)){
+                            runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+context.packageName)))}
+                                .onFailure{viewModel.reportMessage("फोन Settings में Alarms & reminders की अनुमति दें।")}
+                        }else{BusinessReminders.rearm(context);viewModel.reportMessage("सही समय वाले रिमाइंडर चालू हैं।")}
+                    },modifier=Modifier.fillMaxWidth()){Text("सही समय पर रिमाइंडर की अनुमति")}
+                }
                 items(titles.entries.toList()){(key,label)->Card(onClick={page=key},modifier=Modifier.fillMaxWidth()){
                     Row(Modifier.padding(15.dp),verticalAlignment=Alignment.CenterVertically){
                         Icon(when(key){"tractor"->Icons.Default.LocalShipping;"driver"->Icons.Default.Person;"booking"->Icons.Default.DateRange;"service"->Icons.Default.Build;"cost"->Icons.Default.Payments;"reminder"->Icons.Default.Notifications;"report"->Icons.Default.BarChart;"gps"->Icons.Default.LocationOn;else->Icons.Default.Restore},null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(30.dp))
@@ -133,14 +151,23 @@ fun BusinessScreen(viewModel:TractorViewModel,onBack:()->Unit,onHisab:()->Unit){
                 item{
                     Button(onClick={editorId="";editorKind=page},modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.Add,null);Spacer(Modifier.width(7.dp));Text("नया जोड़ें")}
                     if(page=="booking"||page=="service"||page=="reminder")Text("तय तारीख/समय पर फोन नोटिफिकेशन • बकाया पुराने होने पर भी सूची में रहेगा।",style=MaterialTheme.typography.bodySmall)
+                    if(page=="reminder"){
+                        Text("समय पर फोन नोटिफिकेशन आएगा। उस पर टैप करके WhatsApp खोलें और Send दबाएँ। निजी WhatsApp में अपने-आप संदेश नहीं भेजा जा सकता।",style=MaterialTheme.typography.bodySmall)
+                        TextButton(onClick={
+                            if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            else runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,context.packageName))}
+                        }){Text("नोटिफिकेशन सेटिंग")}
+                        if(Build.VERSION.SDK_INT>=31 && !BusinessReminders.exactAllowed(context))TextButton(onClick={runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+context.packageName)))}}){Text("सही समय की अनुमति दें")}
+                    }
                     if(page=="cost")Text("डीजल अलग Diesel खाते में दर्ज करें; सैलरी में पहले से दर्ज एडवांस दोबारा न जोड़ें।",style=MaterialTheme.typography.bodySmall)
                     if(page=="driver")Text("सैलरी तय राशि है। वास्तविक दिए गए वेतन/एडवांस खर्च सेक्शन में दर्ज करें।",style=MaterialTheme.typography.bodySmall)
                 }
-                val list=live.filter{it.kind==page}.sortedWith(compareBy<BusinessRecord>{it.closed}.thenBy{if(page in setOf("booking","service","reminder"))it.date else -it.date})
+                val list=live.filter{it.kind==page}.sortedWith(compareBy<BusinessRecord>{it.id!=selectedReminder}.thenBy{it.closed}.thenBy{if(page in setOf("booking","service","reminder"))it.date else -it.date})
                 if(list.isEmpty())item{Text("अभी कोई रिकॉर्ड नहीं है।")}
                 items(list,key={it.id}){r->
                     Card(Modifier.fillMaxWidth()){
                         Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                            if(r.id==selectedReminder)Text("रिमाइंडर",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
                             Text(r.name,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
                             if(r.village.isNotBlank()||r.phone.isNotBlank())Text(listOf(r.village,r.phone).filter{it.isNotBlank()}.joinToString(" • "))
                             if(r.detail.isNotBlank())Text(r.detail)
@@ -159,10 +186,10 @@ fun BusinessScreen(viewModel:TractorViewModel,onBack:()->Unit,onHisab:()->Unit){
                                 val selected=entries.filter{it.farmerName.trim()==r.name.trim()&&it.village.trim()==r.village.trim()}
                                 val due=FarmerPayments.due(selected)?:0L
                                 Text("वर्तमान बकाया: ₹"+FarmerPayments.format(due))
-                                Button(enabled=due>0&&phoneDigits(r.phone)!=null,onClick={
+                                Button(enabled=!r.closed&&due>0&&phoneDigits(r.phone)!=null,onClick={
                                     val text="नमस्ते ${r.name} जी, Tractor Book के हिसाब में आपका ₹${FarmerPayments.format(due)} भुगतान बाकी है। कृपया भुगतान करें। धन्यवाद।"
                                     runCatching{context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://wa.me/${phoneDigits(r.phone)}?text=${Uri.encode(text)}")))}.onFailure{viewModel.reportMessage("WhatsApp नहीं खुला।")}
-                                }){Text("WhatsApp रिमाइंडर भेजें")}
+                                }){Text("WhatsApp में संदेश खोलें")}
                             }
                             if(page=="booking"&&!r.closed)Button(onClick={billingId=r.id}){Text("इस बुकिंग का हिसाब जोड़ें")}
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
@@ -212,7 +239,7 @@ private fun BusinessEditor(kind:String,old:BusinessRecord?,records:List<Business
                     matches.forEach{c->TextButton(onClick={name=c.name;village=c.village;phone=c.mobile}){Text(c.name+" • "+c.village)}}
                 }
                 OutlinedTextField(village,{village=it.take(100)},label={Text("गांव")},singleLine=true,modifier=Modifier.fillMaxWidth())
-                OutlinedTextField(phone,{phone=it.take(25)},label={Text("मोबाइल")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true,modifier=Modifier.fillMaxWidth())
+                CountryPhoneField(phone,{phone=it},"मोबाइल")
             }
             if(kind=="booking")BusinessChoice("काम",detail,WorkRates.types.map{it to it}){detail=it}
             else OutlinedTextField(detail,{detail=it.take(240)},label={Text("विवरण / नोट")},modifier=Modifier.fillMaxWidth())
@@ -226,7 +253,7 @@ private fun BusinessEditor(kind:String,old:BusinessRecord?,records:List<Business
         }
     },confirmButton={Button(onClick={
         val a=HisabInput.amount(amount,true)
-        val r=BusinessRecord(id,kind,name.trim(),detail.trim(),village.trim(),phone.trim(),date,a?:-1.0,tractor,driver,old?.closed?:false)
+        val r=BusinessRecord(id,kind,name.trim(),detail.trim(),village.trim(),PhoneNumbers.saved(phone),date,a?:-1.0,tractor,driver,old?.closed?:false)
         if(!r.valid()||(kind=="reminder"&&phoneDigits(phone)==null)){error="नाम, रकम, मोबाइल या विवरण सही भरें।"}else onSave(r)
     }){Text("सेव करें")}},dismissButton={TextButton(onClick=onClose){Text("रद्द")}})
 }

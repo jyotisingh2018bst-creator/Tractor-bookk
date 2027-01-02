@@ -36,4 +36,23 @@ class BusinessFeaturesTest{
         ZipInputStream(ByteArrayInputStream(out.toByteArray())).use{z->while(true){val e=z.nextEntry?:break;files[e.name]=z.readBytes().toString(Charsets.UTF_8);z.closeEntry()}}
         assertTrue(files.keys.contains("xl/worksheets/sheet4.xml"));assertTrue(files["xl/worksheets/sheet4.xml"]!!.contains("A &amp; B"))
     }
+
+    @Test fun dieselFromPriceAndAmountAndLegacyRoundTrip(){
+        val l=DieselExpense.calculateLiters(1000.0,92.5)!!
+        assertEquals(10.81081081,l,0.000001)
+        assertNull(DieselExpense.calculateLiters(1000.0,0.0))
+        assertNull(DieselExpense.calculateLiters(Double.NaN,90.0))
+        val e=DieselExpense(1L,2L,1000.0,l,"",92.5)
+        assertEquals(e,DieselExpense.parse(e.toMap()))
+        assertEquals(0.0,DieselExpense.parse(e.toMap()-"ratePerLiter")!!.ratePerLiter,0.0)
+    }
+    @Test fun defaultsIndianCountryCodeAndPreservesInternational(){
+        assertEquals("+91",PhoneNumbers.display(""))
+        assertEquals("",PhoneNumbers.saved("+91"))
+        assertEquals("+919876543210",PhoneNumbers.saved("9876543210"))
+        assertEquals("919876543210",PhoneNumbers.whatsapp("919876543210"))
+        assertEquals("447700900123",PhoneNumbers.whatsapp("+44 7700 900123"))
+        assertNull(PhoneNumbers.whatsapp("+91 1234"))
+    }
 }
+

@@ -95,6 +95,10 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
 
     private val _business = MutableStateFlow<List<BusinessRecord>>(emptyList())
     val business = _business.asStateFlow()
+    private val _reminderTarget=MutableStateFlow<String?>(null)
+    val reminderTarget=_reminderTarget.asStateFlow()
+    fun openReminder(id:String?) { _reminderTarget.value=id?.takeIf{it.matches(Regex("[A-Za-z0-9_-]{1,60}"))} }
+    fun consumeReminder(){_reminderTarget.value=null}
     private val _deletedEntries = MutableStateFlow<List<WorkEntryEntity>>(emptyList())
     val deletedEntries = _deletedEntries.asStateFlow()
     private val _measuredBigha = MutableStateFlow<Double?>(null)
@@ -139,7 +143,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         set(v) = change("ownerName", v)
     var ownerPhone: String
         get() = profile["ownerPhone"] as? String ?: ""
-        set(v) = change("ownerPhone", v)
+        set(v) = change("ownerPhone", com.example.data.PhoneNumbers.saved(v))
     var tractorNumber: String
         get() = profile["tractorNumber"] as? String ?: ""
         set(v) = change("tractorNumber", v)
@@ -269,7 +273,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         entriesListener?.remove(); settingsListener?.remove(); dieselListener?.remove()
         entriesListener = null; settingsListener = null; dieselListener = null
         _histories.value = emptyMap(); _dieselExpenses.value = emptyList(); dieselCached = true; dieselPending = false
-        BusinessReminders.clear(app)
+        if(u==null || (activeUid!=null && activeUid!=u.uid)) { BusinessReminders.clear(app); if(activeUid!=null) consumeReminder() }
         _business.value=emptyList(); _deletedEntries.value=emptyList(); _measuredBigha.value=null
         activeUid = u?.uid
         _user.value = u
@@ -302,7 +306,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
             if (activeUid == uid) {
                 if(data != null) profile = data
                 _business.value=BusinessRecord.parseAll(profile["business"])
-                BusinessReminders.sync(app,uid,_business.value)
+                if(data!=null || !cached) BusinessReminders.sync(app,uid,_business.value)
                 profileCached = cached; profilePending = pending
                 profileReady = !cached || data != null || prefs.getBoolean("$uid:restored", false)
                 _settingsVersion.value++
@@ -466,7 +470,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         if (!FieldEvidence.valid(fieldPhoto,fieldLocation)) { _message.value = "खेत की फोटो या लोकेशन सही नहीं है।"; return false }
         val bill = WorkRates.entryBill(workType,durationMinutes,ratePerHour,trolleyCount,areaBigha)
         if (!bill.isFinite() || (WorkRates.isOldDue(workType) && paidAmount != 0.0)) { _message.value = "Invalid bill amount."; return false }
-        val e = WorkEntryEntity(newId(),farmerName.trim(),village.trim(),mobileNumber.trim(),workType,date,if(trolleyCount>0) 0 else durationMinutes,ratePerHour,bill,paidAmount,paymentMode,notes,trolleyCount=trolleyCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation,areaBigha=areaBigha,tractorId=tractorId,driverId=driverId,customerSignature=customerSignature)
+        val e = WorkEntryEntity(newId(),farmerName.trim(),village.trim(),com.example.data.PhoneNumbers.saved(mobileNumber),workType,date,if(trolleyCount>0) 0 else durationMinutes,ratePerHour,bill,paidAmount,paymentMode,notes,trolleyCount=trolleyCount,fieldPhoto=fieldPhoto,fieldLocation=fieldLocation,areaBigha=areaBigha,tractorId=tractorId,driverId=driverId,customerSignature=customerSignature)
         if(!valid(e)) { reportMessage("Invalid record or signature."); return false }
         val draft = PendingHisabStore.Draft(e,if (paidAmount > 0) listOf(PaymentEvent.create(paidAmount,paymentMode,paymentDate)) else emptyList())
         try {
@@ -482,12 +486,41 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         val uid = activeUid ?: return false
         if (entry.id in _pendingIds.value) { _message.value = "पहले इस हिसाब का Cloud sync पूरा होने दें।"; return false }
         if (!valid(entry)) { _message.value = "Invalid record."; return false }
-        return try { observeWrite(uid,cloud.updateDetails(uid,entry)); true } catch (e: Exception) { _message.value = "Update failed: ${e.localizedMessage}"; false }
+        return try { observeWrite(uid,cloud.updateDetails(uid,entry.copy(mobileNumber=com.example.data.PhoneNumbers.saved(entry.mobileNumber)))); true } catch (e: Exception) { _message.value = "Update failed: ${e.localizedMessage}"; false }
     }
     fun deleteEntry(entry: WorkEntryEntity) {
         val uid = activeUid ?: return
         if (entry.id in _pendingIds.value) { _message.value = "पहले इस हिसाब का Cloud sync पूरा होने दें।"; return }
+        if((entry.farmerName.trim() to entry.village.trim()) in _farmerPaymentPending.value){reportMessage("पहले भुगतान sync पूरा करें।");return}
         observeWrite(uid,cloud.setDeleted(uid,entry.id,System.currentTimeMillis()))
+    }
+    fun deleteFarmer(name:String,village:String):Boolean {
+        val uid=activeUid ?: return false
+        val key=name.trim() to village.trim()
+        val list=_entries.value.filter{it.farmerName.trim()==key.first && it.village.trim()==key.second}
+        if(list.isEmpty())return false
+        if(list.size>400 || list.any{it.id in _pendingIds.value} || key in _farmerPaymentPending.value){
+            reportMessage("पहले Cloud sync पूरा करें। 400 से अधिक हिसाब हों तो अलग-अलग हटाएँ।");return false
+        }
+        return try{observeWrite(uid,cloud.deleteEntries(uid,list.map{it.id}));true}
+        catch(e:Exception){reportMessage("खाता नहीं हटाया गया: "+e.localizedMessage);false}
+    }
+    suspend fun deleteFarmerPayment(receipt:FarmerPayments.Receipt):String? {
+        val uid=activeUid ?: return "Google login required."
+        val key=receipt.farmerName to receipt.village
+        val farmerEntries=_entries.value.filter{it.farmerName.trim()==key.first&&it.village.trim()==key.second}
+        if(farmerEntries.any{it.id in _pendingIds.value} || key in _farmerPaymentPending.value)return "पहले Cloud sync पूरा करें।"
+        val revision=UUID.randomUUID().toString()
+        val source=farmerEntries.filter{e->receipt.parts.any{it.entryId==e.id}}
+        if(PaymentCorrections.plan(source,_histories.value,receipt,0,receipt.mode,receipt.date,revision,true)==null)return "भुगतान बदल गया है। फिर से खोलें।"
+        receiptWait[key]=revision;_farmerPaymentPending.value=receiptWait.keys.toSet()
+        return try{
+            cloud.correctPayment(uid,receipt,0,receipt.mode,receipt.date,source.map{it.id}.toSet(),revision,true)
+            if(activeUid==uid)reportMessage("भुगतान हटा दिया गया। बकाया अपडेट हो गया।")
+            null
+        }catch(e:CancellationException){throw e}
+        catch(e:Exception){"भुगतान नहीं हटाया गया। इंटरनेट और Cloud sync जांचें।"}
+        finally{if(activeUid==uid&&receiptWait[key]==revision){receiptWait.remove(key);_farmerPaymentPending.value=receiptWait.keys.toSet()}}
     }
     fun recordFarmerPayment(name: String, village: String, receivedPaise: Long, mode: String, date: Long): Boolean {
         val uid=activeUid ?: run { reportMessage("Google login required."); return false }
@@ -543,11 +576,13 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         observeWrite(uid, cloud.addPayment(uid,entry.id,PaymentEvent.create(additionalPaid,mode,date)))
     }
 
-    fun saveDiesel(id: Long?, date: Long, amount: Double, liters: Double, note: String) {
+    val dieselRate:Double get()=(profile["dieselRate"] as? Number)?.toDouble()?.takeIf{it.isFinite() && it>0} ?: 0.0
+    fun saveDiesel(id: Long?, date: Long, amount: Double, liters: Double, note: String,rate:Double=0.0) {
         val uid = activeUid ?: return
-        val e = DieselExpense(id ?: newId(),date,amount,liters,note.trim())
+        val e = DieselExpense(id ?: newId(),date,amount,if(rate>0) DieselExpense.calculateLiters(amount,rate) ?: return else liters,note.trim(),rate)
         if (!e.valid()) { reportMessage("Invalid diesel expense"); return }
         observeDieselWrite(uid,cloud.saveDiesel(uid,e))
+        if(rate>0 && id==null) { change("dieselRate",rate); val task=cloud.saveProfile(uid,mapOf("dieselRate" to rate)); profilePending=true;refreshStatus();task.addOnFailureListener { if(activeUid==uid) reportMessage("डीजल रेट sync नहीं हुआ।") } }
     }
     fun deleteDiesel(e: DieselExpense) {
         val uid = activeUid ?: return
@@ -570,7 +605,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
         }) }
         return JSONObject(p).put("format_version",version).put("entries",arr).apply { if (version>=3) put("dieselExpenses",JSONArray(_dieselExpenses.value.map { JSONObject(it.toMap()) })) }.toString(2)
     }
-    fun exportBackupJson(): String = exportList(entries.value + _deletedEntries.value, profileData() + ("workRates" to workRateDefaults()) + mapOf("bighaMode" to bighaMode,"bighaRate" to (bighaRate ?: -1.0),"business" to _business.value.associate { it.id to it.toMap() }),7)
+    fun exportBackupJson(): String = exportList(entries.value + _deletedEntries.value, profileData() + ("workRates" to workRateDefaults()) + mapOf("dieselRate" to dieselRate,"bighaMode" to bighaMode,"bighaRate" to (bighaRate ?: -1.0),"business" to _business.value.associate { it.id to it.toMap() }),7)
     private fun legacyProfile() = mapOf("ownerName" to legacy.ownerName,"ownerPhone" to legacy.ownerPhone,"tractorNumber" to legacy.tractorNumber,"upiId" to legacy.upiId,"defaultRate" to legacy.defaultRate)
     suspend fun exportLegacyBackupJson(): String = exportList(legacy.allEntries.first(),legacyProfile(),1)
     private fun legacyId(e: WorkEntryEntity): Long = FirestoreSyncManager.deterministicId("legacy:${e.id}:${e.timestamp}:${e.date}:${e.farmerName}:${e.village}:${e.mobileNumber}:${e.workType}:${e.durationMinutes}:${e.ratePerHour}")
@@ -625,6 +660,7 @@ class TractorViewModel(application: Application) : AndroidViewModel(application)
                 }.take(600).associate{it.id to it.toMap()}
                 if(restored.isNotEmpty())backupProfile["business"]=restored
             }
+            if(root.has("dieselRate")) backupProfile["dieselRate"]=root.optDouble("dieselRate",0.0).takeIf{it.isFinite() && it>=0} ?: 0.0
             if(root.has("bighaMode")) backupProfile["bighaMode"] = root.optBoolean("bighaMode")
             if(root.has("bighaRate")) backupProfile["bighaRate"] = root.optDouble("bighaRate",-1.0).takeIf { it.isFinite() } ?: -1.0
             val history = list.indices.associate { i ->

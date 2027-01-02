@@ -300,6 +300,9 @@ fun FarmerKhataDetailScreen(
     var showPayment by rememberSaveable { mutableStateOf(false) }
     var editingWorkId by rememberSaveable { mutableStateOf<Long?>(null) }
     var editingReceipt by remember { mutableStateOf<FarmerPayments.Receipt?>(null) }
+    var deletingReceipt by remember { mutableStateOf<FarmerPayments.Receipt?>(null) }
+    var deletingWork by remember { mutableStateOf<WorkEntryEntity?>(null) }
+    var deletingFarmer by remember { mutableStateOf(false) }
     val histories by viewModel.histories.collectAsState()
     val pendingIds by viewModel.pendingIds.collectAsState()
     val pendingPayments by viewModel.farmerPaymentPending.collectAsState()
@@ -453,7 +456,7 @@ fun FarmerKhataDetailScreen(
                 Text(L("Payment History • मिला हुआ पैसा"),fontWeight=FontWeight.Bold,fontSize=16.sp)
             }
             items(receipts,key={ "receipt:" + it.key }) { receipt ->
-                FarmerReceiptCard(receipt,onEdit={ editingReceipt=receipt },editEnabled=!pendingHisab && !waitingPayment)
+                FarmerReceiptCard(receipt,onEdit={ editingReceipt=receipt },editEnabled=!pendingHisab && !waitingPayment,onDelete={deletingReceipt=receipt})
             }
             if(kotlin.math.abs(oldPaid)>0.005) item {
                 Card(Modifier.fillMaxWidth()) {
@@ -534,12 +537,23 @@ fun FarmerKhataDetailScreen(
                             Spacer(Modifier.width(6.dp))
                             Text(L("Edit entry"))
                         }
+                        TextButton(onClick={deletingWork=entry},enabled=entry.id !in pendingIds && !waitingPayment,modifier=Modifier.align(Alignment.End)){
+                            Icon(Icons.Default.Delete,null,Modifier.size(18.dp));Text(L("Delete"),color=MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
             }
+            item {
+                OutlinedButton(onClick={deletingFarmer=true},enabled=!pendingHisab&&!waitingPayment,modifier=Modifier.fillMaxWidth()){
+                    Icon(Icons.Default.Delete,null);Spacer(Modifier.width(6.dp));Text("पूरा किसान खाता हटाएँ",color=MaterialTheme.colorScheme.error)
+                }
+            }
         }
     }
+    deletingReceipt?.let{receipt->DeletePaymentDialog(receipt,viewModel){deletingReceipt=null}}
+    deletingWork?.let{entry->AlertDialog(onDismissRequest={deletingWork=null},title={Text("हिसाब हटाएँ?")},text={Text("यह हिसाब और इससे जुड़ा भुगतान हटाए गए हिसाब में चले जाएँगे। वहाँ से बहाल कर सकते हैं।")},confirmButton={TextButton(onClick={viewModel.deleteEntry(entry);deletingWork=null}){Text(L("Delete"))}},dismissButton={TextButton(onClick={deletingWork=null}){Text(L("Cancel"))}})}
+    if(deletingFarmer)AlertDialog(onDismissRequest={deletingFarmer=false},title={Text("पूरा किसान खाता हटाएँ?")},text={Text("${summary.farmerName} के ${summary.entries.size} हिसाब और उनसे जुड़े भुगतान हटाए गए हिसाब में चले जाएँगे। वहाँ से बहाल कर सकते हैं।")},confirmButton={TextButton(onClick={if(viewModel.deleteFarmer(summary.farmerName,summary.village)){deletingFarmer=false;onBack()}}){Text(L("Delete"))}},dismissButton={TextButton(onClick={deletingFarmer=false}){Text(L("Cancel"))}})
     if (showPayment) FarmerPaymentDialog(summary,viewModel,onDismiss={showPayment=false})
     editingReceipt?.let { receipt ->
         EditFarmerPaymentDialog(receipt,summary,viewModel,onDismiss={ editingReceipt=null })

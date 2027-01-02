@@ -108,8 +108,5 @@ fun FarmerContactFields(
         }
         OutlinedTextField(value=village,onValueChange={onChange(name,it,mobile)},label={Text(L("Village / Gaon"))},singleLine=true,modifier=Modifier.fillMaxWidth())
     }
-    OutlinedTextField(
-        value=mobile,onValueChange={onChange(name,village,it)},label={Text(L("Mobile Number"))},
-        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true,modifier=Modifier.fillMaxWidth()
-    )
+    CountryPhoneField(mobile,{onChange(name,village,it)},L("Mobile Number"))
 }

@@ -46,6 +46,8 @@ fun MainScreen(viewModel: TractorViewModel) {
         )
 
         var currentRoute by rememberSaveable { mutableStateOf("home") }
+        val reminderTarget by viewModel.reminderTarget.collectAsState()
+        LaunchedEffect(reminderTarget){if(reminderTarget!=null)currentRoute="business"}
 
         val cloudStatus by viewModel.syncStatus.collectAsState()
         val cloudMessage by viewModel.message.collectAsState()

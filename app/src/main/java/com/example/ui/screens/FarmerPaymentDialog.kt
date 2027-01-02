@@ -96,7 +96,7 @@ fun FarmerPaymentDialog(summary: FarmerSummary,viewModel: TractorViewModel,onDis
 }
 
 @Composable
-fun FarmerReceiptCard(receipt: FarmerPayments.Receipt,showFarmer: Boolean = false,onEdit: (() -> Unit)? = null,editEnabled: Boolean = true) {
+fun FarmerReceiptCard(receipt: FarmerPayments.Receipt,showFarmer: Boolean = false,onEdit: (() -> Unit)? = null,editEnabled: Boolean = true,onDelete:(()->Unit)?=null) {
     val context=LocalContext.current
     Card(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -116,6 +116,10 @@ fun FarmerReceiptCard(receipt: FarmerPayments.Receipt,showFarmer: Boolean = fals
                     Icon(Icons.Default.Edit,null,Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(L("Edit payment"))
+                }
+                if(onDelete!=null)TextButton(onClick=onDelete,enabled=editEnabled){
+                    Icon(Icons.Default.Delete,null,Modifier.size(16.dp));Spacer(Modifier.width(4.dp))
+                    Text(L("Delete"),color=MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -175,4 +179,26 @@ fun EditFarmerPaymentDialog(receipt: FarmerPayments.Receipt, summary: FarmerSumm
         }) { Text(L("Save payment")) }},
         dismissButton={TextButton(onClick=onDismiss,enabled=!saving){Text(L("Cancel"))}}
     )
+}
+
+@Composable
+fun DeletePaymentDialog(receipt:FarmerPayments.Receipt,viewModel:TractorViewModel,onDismiss:()->Unit){
+    var saving by remember{mutableStateOf(false)}
+    var error by remember{mutableStateOf("")}
+    val scope=rememberCoroutineScope()
+    AlertDialog(onDismissRequest={if(!saving)onDismiss()},title={Text("भुगतान हटाएँ?")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text("${receipt.farmerName} • ${FarmerPayments.money(receipt.amount)} • ${ledgerDate(receipt.date)}")
+            Text("इस रसीद का भुगतान सभी संबंधित हिसाबों से हटेगा और बकाया वापस बढ़ेगा। दूसरे भुगतान नहीं बदलेंगे। इंटरनेट जरूरी है।")
+            if(saving)LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+        }
+    },confirmButton={Button(enabled=!saving,onClick={
+        saving=true;error=""
+        scope.launch{
+            val result=viewModel.deleteFarmerPayment(receipt)
+            saving=false
+            if(result==null)onDismiss() else error=result
+        }
+    }){Text(L("Delete"))}},dismissButton={TextButton(enabled=!saving,onClick=onDismiss){Text(L("Cancel"))}})
 }

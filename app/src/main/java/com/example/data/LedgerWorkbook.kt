@@ -16,7 +16,7 @@ object LedgerWorkbook {
             entries.asSequence().map{e->listOf(e.farmerName,e.village,e.mobileNumber,date(e.date),e.workType,e.durationMinutes,e.areaBigha,e.trolleyCount,e.ratePerHour,e.totalBill,e.paidAmount,e.totalBill-e.paidAmount,biz[e.tractorId]?.name.orEmpty(),biz[e.driverId]?.name.orEmpty(),e.notes,if(e.customerSignature.isNotEmpty())"Yes" else "No")}
         val p=sequenceOf(listOf("Farmer","Village","Work","Receipt","Date","Method","Amount"))+
             entries.asSequence().flatMap{e->history[e.id].orEmpty().asSequence().map{p->listOf(e.farmerName,e.village,e.workType,p.receiptId?:p.id,date(p.date),p.mode,p.amount)}}
-        val d=sequenceOf(listOf("Date","Amount","Litres","Note"))+diesel.asSequence().map{listOf(date(it.date),it.amount,it.liters,it.note)}
+        val d=sequenceOf(listOf("Date","Amount","Litres","Rate per litre","Note"))+diesel.asSequence().map{listOf(date(it.date),it.amount,it.liters,it.ratePerLiter,it.note)}
         val b=sequenceOf(listOf("Type","Name","Date","Amount","Village","Phone","Details","Status","Tractor","Driver"))+
             business.asSequence().filterNot{it.archived}.map{listOf(it.kind,it.name,date(it.date),it.amount,it.village,it.phone,it.detail,if(it.closed)"Completed" else "Open",biz[it.tractorId]?.name.orEmpty(),biz[it.driverId]?.name.orEmpty())}
         val root="http://schemas.openxmlformats.org/spreadsheetml/2006/main"

@@ -65,4 +65,15 @@ class PaymentCorrectionsTest {
         assertEquals(0L,result[2L]!!.paidPaise)
         assertTrue(result[2L]!!.payments.isEmpty())
     }
+
+    @Test fun explicitDeleteRestoresDueAndKeepsUnrelatedPayment(){
+        val result=PaymentCorrections.plan(entries,histories,receipt(),0L,"Cash",100L,"delete",true)!!.associateBy{it.entryId}
+        assertEquals(10000L,result[1L]!!.paidPaise)
+        assertEquals(listOf(other),result[1L]!!.payments)
+        assertEquals(0L,result[2L]!!.paidPaise)
+        assertTrue(result[2L]!!.payments.isEmpty())
+        assertNull(PaymentCorrections.plan(entries,histories,receipt(),0L,"Cash",100L,"edit"))
+        assertNull(PaymentCorrections.plan(entries,histories+(1L to listOf(a.copy(revision="changed"),other)),receipt(),0L,"Cash",100L,"delete",true))
+    }
 }
+

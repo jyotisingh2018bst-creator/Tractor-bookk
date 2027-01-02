@@ -68,6 +68,13 @@ class FirestoreSyncManager {
     fun saveDiesel(uid: String, e: DieselExpense): Task<Void> { validUser(uid); return diesel(uid).document(e.id.toString()).set(e.toMap()) }
     fun deleteDiesel(uid: String, id: Long): Task<Void> { validUser(uid); return diesel(uid).document(id.toString()).delete() }
     fun setDeleted(uid: String, id: Long, deletedAt: Long): Task<Void> { validUser(uid); return records(uid).document(id.toString()).update("deletedAt",deletedAt) }
+    fun deleteEntries(uid:String,ids:List<Long>):Task<Void> {
+        validUser(uid);require(ids.size in 1..400)
+        val timestamp=System.currentTimeMillis()
+        val batch=db.batch()
+        ids.forEach{batch.update(records(uid).document(it.toString()),"deletedAt",timestamp)}
+        return batch.commit()
+    }
     fun addPayment(uid: String, id: Long, event: PaymentEvent): Task<Void> { validUser(uid); return records(uid).document(id.toString()).update(mapOf("paidAmount" to FieldValue.increment(event.amount), "paymentMode" to event.mode, "payments" to FieldValue.arrayUnion(event.toMap()))) }
     /** Atomically apply a single receipt to every affected work record. Firestore
      * queues an offline batch as one write; no half-saved payment is possible. */
@@ -88,7 +95,7 @@ class FirestoreSyncManager {
     /** Read current server state before replacing a receipt. Transactions retry
      * on concurrent writes, so later payments are never silently overwritten. */
     suspend fun correctPayment(uid: String, receipt: FarmerPayments.Receipt, receivedPaise: Long,
-        mode: String, date: Long, candidateIds: Set<Long>, revision: String) {
+        mode: String, date: Long, candidateIds: Set<Long>, revision: String, deleting:Boolean=false) {
         validUser(uid)
         val ids = (receipt.parts.map { it.entryId } + candidateIds).distinct()
         require(ids.isNotEmpty())
@@ -105,7 +112,7 @@ class FirestoreSyncManager {
                 id to maps
             }
             val histories = originals.mapValues { (_,maps) -> maps.map { PaymentEvent.parse(it) ?: error("Invalid payment history") } }
-            val changes = PaymentCorrections.plan(entries,histories,receipt,receivedPaise,mode,date,revision)
+            val changes = PaymentCorrections.plan(entries,histories,receipt,receivedPaise,mode,date,revision,deleting)
                 ?: error("Payment changed or amount is invalid. Reopen the payment and retry.")
             for(change in changes) {
                 val previous = originals[change.entryId].orEmpty().associateBy { it["id"] }

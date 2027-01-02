@@ -21,9 +21,10 @@ object PaymentCorrections {
         receivedPaise: Long,
         mode: String,
         date: Long,
-        revision: String
+        revision: String,
+        deleting:Boolean=false
     ): List<Change>? = runCatching {
-        require(receivedPaise > 0 && mode in listOf("Cash","UPI") && date > 0 && revision.isNotBlank())
+        require((receivedPaise > 0 && !deleting || receivedPaise==0L && deleting) && mode in listOf("Cash","UPI") && date > 0 && revision.isNotBlank())
         val original = originalPaise(receipt) ?: error("Missing payment")
         val source = receipt.parts.associateBy { it.entryId }
         require(source.size == receipt.parts.size)

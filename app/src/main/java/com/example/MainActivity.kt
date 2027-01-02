@@ -43,6 +43,15 @@ class MainActivity : FragmentActivity() {
         updater.check()
     }
 
+    override fun onResume() {
+        super.onResume()
+        com.example.data.BusinessReminders.rearm(this)
+    }
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if(intent.action==com.example.data.BusinessReminders.OPEN_ACTION) viewModel.openReminder(intent.data?.lastPathSegment)
+    }
     override fun onStop() {
         super.onStop()
         viewModel.relockApp()
@@ -50,6 +59,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if(savedInstanceState==null && intent.action==com.example.data.BusinessReminders.OPEN_ACTION) viewModel.openReminder(intent.data?.lastPathSegment)
         enableEdgeToEdge()
         setContent {
             TractorBookTheme {

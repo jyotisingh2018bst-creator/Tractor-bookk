@@ -147,7 +147,7 @@ fun SettingsScreen(viewModel: TractorViewModel) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(L("Owner & bill details"), style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold)
                         OutlinedTextField(ownerName,{ownerName=it;editing=true},label={Text(L("Owner name"))},singleLine=true,modifier=Modifier.fillMaxWidth())
-                        OutlinedTextField(ownerPhone,{ownerPhone=it;editing=true},label={Text(L("Mobile number"))},singleLine=true,modifier=Modifier.fillMaxWidth(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone))
+                        CountryPhoneField(ownerPhone,{ownerPhone=it;editing=true},L("Mobile number"))
                         OutlinedTextField(tractorNumber,{tractorNumber=it;editing=true},label={Text(L("Tractor number"))},singleLine=true,modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(upiId,{upiId=it;editing=true},label={Text("UPI ID")},singleLine=true,modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(defaultRate,{defaultRate=it;editing=true},label={Text(L("Custom hourly rate (₹)"))},singleLine=true,modifier=Modifier.fillMaxWidth(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))

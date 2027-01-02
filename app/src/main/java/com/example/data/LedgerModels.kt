@@ -15,12 +15,13 @@ data class PaymentEvent(val id: String, val amount: Double, val mode: String, va
         }
     }
 }
-data class DieselExpense(val id: Long, val date: Long, val amount: Double, val liters: Double, val note: String) {
-    fun toMap(): Map<String, Any> = mapOf("id" to id, "date" to date, "amount" to amount, "liters" to liters, "note" to note)
-    fun valid() = id > 0 && date > 0 && amount.isFinite() && amount > 0 && liters.isFinite() && liters >= 0
+data class DieselExpense(val id: Long, val date: Long, val amount: Double, val liters: Double, val note: String, val ratePerLiter:Double=0.0) {
+    fun toMap(): Map<String, Any> = mapOf("id" to id, "date" to date, "amount" to amount, "liters" to liters, "note" to note,"ratePerLiter" to ratePerLiter)
+    fun valid() = id > 0 && date > 0 && amount.isFinite() && amount > 0 && liters.isFinite() && liters >= 0 && ratePerLiter.isFinite() && ratePerLiter>=0
     companion object {
+        fun calculateLiters(amount:Double,rate:Double):Double? = if(amount.isFinite() && amount>0 && rate.isFinite() && rate>0) (amount/rate).takeIf{it.isFinite() && it>0} else null
         fun parse(m: Map<*, *>): DieselExpense? {
-            val e = DieselExpense((m["id"] as? Number)?.toLong() ?: return null, (m["date"] as? Number)?.toLong() ?: return null, (m["amount"] as? Number)?.toDouble() ?: return null, (m["liters"] as? Number)?.toDouble() ?: 0.0, m["note"] as? String ?: "")
+            val e = DieselExpense((m["id"] as? Number)?.toLong() ?: return null, (m["date"] as? Number)?.toLong() ?: return null, (m["amount"] as? Number)?.toDouble() ?: return null, (m["liters"] as? Number)?.toDouble() ?: 0.0, m["note"] as? String ?: "", (m["ratePerLiter"] as? Number)?.toDouble() ?: 0.0)
             return e.takeIf { it.valid() }
         }
     }
